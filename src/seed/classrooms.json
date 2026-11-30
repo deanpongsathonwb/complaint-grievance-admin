@@ -1,0 +1,14 @@
+[
+  {
+    "id": "cls-1",
+    "name": "ม.1/1",
+    "gradeLevel": "มัธยมศึกษาปีที่ 1",
+    "teacherId": "usr-teacher-1"
+  },
+  {
+    "id": "cls-2",
+    "name": "ม.1/2",
+    "gradeLevel": "มัธยมศึกษาปีที่ 1",
+    "teacherId": "usr-teacher-1"
+  }
+]

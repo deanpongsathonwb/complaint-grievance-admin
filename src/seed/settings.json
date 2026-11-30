@@ -1,0 +1,10 @@
+{
+  "systemOwner": "โรงเรียนสาธิตวิทยา",
+  "academicYear": "2569",
+  "semester": "1",
+  "schoolStartTime": "08:00",
+  "lateThresholdMinutes": 15,
+  "maxEvidenceFileSizeMb": 5,
+  "requireEvidenceForLeave": true,
+  "allowRetroactiveCheckIn": true
+}

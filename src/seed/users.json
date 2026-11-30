@@ -1,0 +1,38 @@
+[
+  {
+    "id": "usr-teacher-1",
+    "username": "teacher1",
+    "password": "password123",
+    "fullName": "ครูสมชาย ใจดี",
+    "role": "teacher",
+    "status": "active",
+    "createdAt": "2026-11-01",
+    "mustSetPassword": false,
+    "isPrimaryAccount": false,
+    "avatarKey": "teacher-1"
+  },
+  {
+    "id": "usr-student-1",
+    "username": "student1",
+    "password": "password123",
+    "fullName": "ด.ช. กิตติพงษ์ รักเรียน",
+    "role": "student",
+    "status": "active",
+    "createdAt": "2026-11-01",
+    "mustSetPassword": false,
+    "isPrimaryAccount": false,
+    "avatarKey": "student-1"
+  },
+  {
+    "id": "usr-admin-1",
+    "username": "admin1",
+    "password": "password123",
+    "fullName": "นางสาวปราณี จัดการระบบ",
+    "role": "admin",
+    "status": "active",
+    "createdAt": "2026-11-01",
+    "mustSetPassword": false,
+    "isPrimaryAccount": true,
+    "avatarKey": "admin-1"
+  }
+]
