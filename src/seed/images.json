@@ -1,12 +1,90 @@
 {
-  "avatars": {
-    "teacher-1": "https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?auto=format&fit=crop&w=400&q=80",
-    "student-1": "https://images.unsplash.com/photo-1544717305-2782549b5136?auto=format&fit=crop&w=400&q=80",
-    "student-2": "https://images.unsplash.com/photo-1503676260728-1c00da094a0b?auto=format&fit=crop&w=400&q=80",
-    "admin-1": "https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?auto=format&fit=crop&w=400&q=80"
-  },
-  "evidenceSamples": {
-    "medical-cert-1": "https://images.unsplash.com/photo-1576091160550-2173dba999ef?auto=format&fit=crop&w=800&q=80",
-    "parent-letter-1": "https://images.unsplash.com/photo-1455390582262-044cdead277a?auto=format&fit=crop&w=800&q=80"
-  }
+  "banners": [
+    {
+      "id": "banner-01",
+      "url": "https://images.unsplash.com/photo-1577495508048-b635879837f1?auto=format&fit=crop&w=1400&q=80",
+      "alt": "อาคารศูนย์บริการประชาชนและรับเรื่องร้องเรียน"
+    },
+    {
+      "id": "banner-02",
+      "url": "https://images.unsplash.com/photo-1486406146926-c627a92ad1ab?auto=format&fit=crop&w=1400&q=80",
+      "alt": "โครงสร้างพื้นฐานและการพัฒนาเมือง"
+    }
+  ],
+  "news": [
+    {
+      "id": "news-img-01",
+      "url": "https://images.unsplash.com/photo-1517245386807-bb43f82c33c4?auto=format&fit=crop&w=1000&q=80",
+      "alt": "การประชุมติดตามผลการแก้ไขเรื่องร้องเรียนประจำเดือน"
+    },
+    {
+      "id": "news-img-02",
+      "url": "https://images.unsplash.com/photo-1450101499163-c8848c66ca85?auto=format&fit=crop&w=1000&q=80",
+      "alt": "การลงนามรับรองมาตรฐานการให้บริการประชาชน"
+    },
+    {
+      "id": "news-img-03",
+      "url": "https://images.unsplash.com/photo-1521791136064-7986c2920216?auto=format&fit=crop&w=1000&q=80",
+      "alt": "ความร่วมมือระหว่างหน่วยงานในการแก้ไขปัญหาประชาชน"
+    },
+    {
+      "id": "news-img-04",
+      "url": "https://images.unsplash.com/photo-1554224155-8d04cb21cd6c?auto=format&fit=crop&w=1000&q=80",
+      "alt": "สรุปสถิติผลการดำเนินงานประจำไตรมาส"
+    },
+    {
+      "id": "news-img-05",
+      "url": "https://images.unsplash.com/photo-1581094794329-c8112a89af12?auto=format&fit=crop&w=1000&q=80",
+      "alt": "การลงพื้นที่ตรวจสอบและแก้ไขปัญหาสาธารณูปโภค"
+    }
+  ],
+  "avatars": [
+    {
+      "id": "avatar-01",
+      "url": "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=300&q=80",
+      "alt": "ภาพประจำตัวเจ้าหน้าที่ 1"
+    },
+    {
+      "id": "avatar-02",
+      "url": "https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?auto=format&fit=crop&w=300&q=80",
+      "alt": "ภาพประจำตัวเจ้าหน้าที่ 2"
+    },
+    {
+      "id": "avatar-03",
+      "url": "https://images.unsplash.com/photo-1560250097-0b93528c311a?auto=format&fit=crop&w=300&q=80",
+      "alt": "ภาพประจำตัวเจ้าหน้าที่ 3"
+    },
+    {
+      "id": "avatar-04",
+      "url": "https://images.unsplash.com/photo-1580489944761-15a19d654956?auto=format&fit=crop&w=300&q=80",
+      "alt": "ภาพประจำตัวเจ้าหน้าที่ 4"
+    },
+    {
+      "id": "avatar-05",
+      "url": "https://images.unsplash.com/photo-1519085360753-af0119f7cbe7?auto=format&fit=crop&w=300&q=80",
+      "alt": "ภาพประจำตัวเจ้าหน้าที่ 5"
+    },
+    {
+      "id": "avatar-06",
+      "url": "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=300&q=80",
+      "alt": "ภาพประจำตัวเจ้าหน้าที่ 6"
+    }
+  ],
+  "evidence": [
+    {
+      "id": "ev-01",
+      "url": "https://images.unsplash.com/photo-1515162816999-a0c47dc192f7?auto=format&fit=crop&w=800&q=80",
+      "alt": "ภาพถ่ายประกอบหลักฐานถนนชำรุด"
+    },
+    {
+      "id": "ev-02",
+      "url": "https://images.unsplash.com/photo-1530587191325-3db32d826c18?auto=format&fit=crop&w=800&q=80",
+      "alt": "ภาพถ่ายประกอบหลักฐานสิ่งแวดล้อม"
+    },
+    {
+      "id": "ev-03",
+      "url": "https://images.unsplash.com/photo-1504307651254-35680f356dfd?auto=format&fit=crop&w=800&q=80",
+      "alt": "ภาพถ่ายประกอบหลักฐานพื้นที่ก่อสร้าง"
+    }
+  ]
 }

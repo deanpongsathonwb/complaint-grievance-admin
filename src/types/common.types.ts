@@ -1,284 +1,211 @@
-export interface SystemUiConfig {
-  system: {
-    name: string;
-    logoAlt: string;
-  };
-  common: {
-    save: string;
-    cancel: string;
-    confirm: string;
-    close: string;
-    delete: string;
-    edit: string;
-    add: string;
-    search: string;
-    filter: string;
-    all: string;
-    viewEvidence: string;
-    noData: string;
-    loading: string;
-    reset: string;
-    approve: string;
-    reject: string;
-    submit: string;
-    back: string;
-    logout: string;
-    academicYearLabel: string;
-    semesterLabel: string;
-    slashSeparator: string;
-    colonSeparator: string;
-    dashPlaceholder: string;
-    percentUnit: string;
-    peopleUnit: string;
-    itemUnit: string;
-    minutesUnit: string;
-    megabyteUnit: string;
-    timeUnit: string;
-    enabled: string;
-    disabled: string;
-  };
-  roles: {
-    teacher: string;
-    student: string;
-    admin: string;
-  };
-  attendanceStatus: {
-    present: string;
-    late: string;
-    absent: string;
-    leave: string;
-  };
-  evidenceStatus: {
-    pending: string;
-    approved: string;
-    rejected: string;
-  };
-  leaveType: {
-    sick: string;
-    personal: string;
-    activity: string;
-    lateReason: string;
-  };
-  auth: {
-    loginTitle: string;
-    usernameLabel: string;
-    usernamePlaceholder: string;
-    passwordLabel: string;
-    passwordPlaceholder: string;
-    loginButton: string;
-    invalidCredentials: string;
-    loginSuccess: string;
-    logoutSuccess: string;
-  };
-  navigation: {
-    teacherAttendance: string;
-    teacherHistory: string;
-    teacherEvidence: string;
-    studentSummary: string;
-    studentSubmitEvidence: string;
-    studentEvidenceStatus: string;
-    adminOverview: string;
-    adminStudents: string;
-    adminSettings: string;
-  };
-  teacherAttendance: {
-    pageTitle: string;
-    classroomLabel: string;
-    dateLabel: string;
-    markAllPresent: string;
-    saveAttendance: string;
-    retroactiveDisabledNotice: string;
-    evidenceRequiredNotice: string;
-    savedSuccess: string;
-    colStudentCode: string;
-    colStudentName: string;
-    colStatus: string;
-    colCheckInTime: string;
-    colNote: string;
-    colEvidence: string;
-    notePlaceholder: string;
-    uploadEvidenceButton: string;
-    evidenceAttached: string;
-    summaryPresent: string;
-    summaryLate: string;
-    summaryAbsent: string;
-    summaryLeave: string;
-  };
-  teacherHistory: {
-    pageTitle: string;
-    classroomFilterLabel: string;
-    dateFilterLabel: string;
-    colDate: string;
-    colClassroom: string;
-    colStudentName: string;
-    colStatus: string;
-    colCheckInTime: string;
-    colNote: string;
-    colEvidence: string;
-  };
-  teacherEvidence: {
-    pageTitle: string;
-    statusFilterLabel: string;
-    colSubmittedAt: string;
-    colStudentName: string;
-    colClassroom: string;
-    colLeaveType: string;
-    colTargetDate: string;
-    colReason: string;
-    colAttachment: string;
-    colStatus: string;
-    colActions: string;
-    approveSuccess: string;
-    rejectSuccess: string;
-    reviewNoteLabel: string;
-    reviewNotePlaceholder: string;
-    modalTitle: string;
-    fileNameLabel: string;
-    fileSizeLabel: string;
-  };
-  studentSummary: {
-    pageTitle: string;
-    attendanceRateLabel: string;
-    totalPresentLabel: string;
-    totalLateLabel: string;
-    totalAbsentLeaveLabel: string;
-    historyTitle: string;
-    colDate: string;
-    colStatus: string;
-    colCheckInTime: string;
-    colNote: string;
-    colEvidence: string;
-  };
-  studentSubmitEvidence: {
-    pageTitle: string;
-    targetDateLabel: string;
-    leaveTypeLabel: string;
-    reasonLabel: string;
-    reasonPlaceholder: string;
-    fileLabel: string;
-    fileHintPrefix: string;
-    selectFileButton: string;
-    selectedFileLabel: string;
-    submitButton: string;
-    submitSuccess: string;
-    fileTooLargeError: string;
-    unsupportedFileError: string;
-  };
-  studentEvidenceStatus: {
-    pageTitle: string;
-    colSubmittedAt: string;
-    colTargetDate: string;
-    colLeaveType: string;
-    colReason: string;
-    colAttachment: string;
-    colStatus: string;
-    colTeacherNote: string;
-    previewModalTitle: string;
-  };
-  adminOverview: {
-    pageTitle: string;
-    totalStudentsLabel: string;
-    totalClassroomsLabel: string;
-    todayAttendanceRateLabel: string;
-    pendingEvidenceLabel: string;
-    classroomBreakdownTitle: string;
-    colClassroom: string;
-    colTotalStudents: string;
-    colPresent: string;
-    colLate: string;
-    colAbsentLeave: string;
-    colPendingEvidence: string;
-    startDateLabel: string;
-    endDateLabel: string;
-    classroomFilterLabel: string;
-    exportCsvButton: string;
-    exportExcelButton: string;
-    syncNowButton: string;
-    syncSuccess: string;
-    exportSuccess: string;
-    tabClassroomSummary: string;
-    tabDailySummary: string;
-    tabStudentReport: string;
-    chartAttendanceTitle: string;
-    chartEvidenceTitle: string;
-    syncStatusTitle: string;
-    reconciledLabel: string;
-    notReconciledLabel: string;
-    lastSyncLabel: string;
-    invalidRecordsLabel: string;
-    colDate: string;
-    colAttendanceRate: string;
-    colStudentCode: string;
-    colStudentName: string;
-    colTotalRecorded: string;
-    colEvidenceCount: string;
-    excelSheetSummary: string;
-    excelSheetStudents: string;
-    excelTotalLabel: string;
-  };
-  adminStudents: {
-    pageTitle: string;
-    addStudentButton: string;
-    classroomFilterLabel: string;
-    searchPlaceholder: string;
-    colStudentCode: string;
-    colFullName: string;
-    colClassroom: string;
-    colGuardianPhone: string;
-    colActions: string;
-    modalAddTitle: string;
-    modalEditTitle: string;
-    studentCodeLabel: string;
-    fullNameLabel: string;
-    classroomLabel: string;
-    guardianPhoneLabel: string;
-    saveSuccess: string;
-    deleteSuccess: string;
-    deleteConfirmTitle: string;
-    deleteConfirmMessage: string;
-  };
-  adminSettings: {
-    pageTitle: string;
-    systemOwnerLabel: string;
-    academicYearLabel: string;
-    semesterLabel: string;
-    schoolStartTimeLabel: string;
-    lateThresholdMinutesLabel: string;
-    maxEvidenceFileSizeMbLabel: string;
-    requireEvidenceForLeaveLabel: string;
-    allowRetroactiveCheckInLabel: string;
-    saveButton: string;
-    resetSeedButton: string;
-    saveSuccess: string;
-    resetSuccess: string;
-  };
-  validation: {
-    required: string;
-    invalidTimeFormat: string;
-    minNumberZero: string;
-    minFileSizeOne: string;
-    reasonMinLength: string;
-    fileRequired: string;
-    studentCodeRequired: string;
-    phoneFormat: string;
-  };
-  errors: {
-    pageNotFoundTitle: string;
-    pageNotFoundMessage: string;
-    backToHome: string;
-    boundaryTitle: string;
-    boundaryMessage: string;
-  };
-  loading: {
-    authenticating: string;
-    syncing: string;
-    savingAttendance: string;
-    uploadingEvidence: string;
-    processingReview: string;
-    savingStudent: string;
-    deletingStudent: string;
-    savingSettings: string;
-    resettingData: string;
-    searching: string;
-  };
+export type UserRole = 'complaint_officer' | 'assigned_officer' | 'admin';
+
+export type UserStatus = 'active' | 'inactive' | 'suspended';
+
+export type ComplaintStatus =
+  | 'pending_intake'
+  | 'accepted'
+  | 'investigating'
+  | 'awaiting_info'
+  | 'in_progress'
+  | 'proposed_closure'
+  | 'completed'
+  | 'rejected'
+  | 'closed';
+
+export type ComplaintPriority = 'low' | 'medium' | 'high' | 'urgent';
+
+export type ContactChannel = 'phone' | 'email' | 'sms' | 'line';
+
+export interface AttachmentItem {
+  id: string;
+  name: string;
+  sizeBytes: number;
+  mimeType: string;
+  url: string;
+  uploadedAt: string;
+  uploadedBy?: string;
+}
+
+export interface UserRecord {
+  id: string;
+  username: string;
+  email: string;
+  password: string;
+  mustChangePassword: boolean;
+  fullName: string;
+  phone: string;
+  role: UserRole;
+  departmentId: string | null;
+  position: string;
+  status: UserStatus;
+  avatarId: string;
+  createdAt: string;
+  updatedAt: string;
+  lastLoginAt: string | null;
+}
+
+export interface DepartmentRecord {
+  id: string;
+  code: string;
+  name: string;
+  description: string;
+  phone: string;
+  email: string;
+  headName: string;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CategoryRecord {
+  id: string;
+  typeCode: string;
+  typeName: string;
+  name: string;
+  description: string;
+  defaultDepartmentId: string;
+  slaDays: number;
+  iconKey: string;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ComplaintRecord {
+  id: string;
+  trackingNumber: string;
+  title: string;
+  description: string;
+  typeCode: string;
+  categoryId: string;
+  priority: ComplaintPriority;
+  status: ComplaintStatus;
+  isAnonymous: boolean;
+  reporterName: string;
+  reporterPhone: string;
+  reporterEmail: string;
+  reporterAddress: string;
+  preferredContact: ContactChannel;
+  incidentDate: string;
+  incidentLocation: string;
+  province: string;
+  district: string;
+  subdistrict: string;
+  departmentId: string | null;
+  assignedOfficerId: string | null;
+  intakeOfficerId: string | null;
+  dueDate: string | null;
+  attachments: AttachmentItem[];
+  internalNotes: string;
+  resolutionSummary: string;
+  rejectionOrCloseReason: string;
+  isPublicResolution: boolean;
+  createdAt: string;
+  updatedAt: string;
+  completedAt: string | null;
+}
+
+export interface ComplaintHistoryRecord {
+  id: string;
+  complaintId: string;
+  actionType: 'status_change' | 'assignment' | 'progress_update' | 'info_request' | 'closure';
+  fromStatus: ComplaintStatus | null;
+  toStatus: ComplaintStatus | null;
+  actorId: string | null;
+  actorName: string;
+  departmentId: string | null;
+  assignedToId: string | null;
+  detail: string;
+  stepCompleted: string;
+  inspectionResult: string;
+  obstacles: string;
+  nextStep: string;
+  nextScheduleDate: string | null;
+  attachments: AttachmentItem[];
+  isVisibleToCitizen: boolean;
+  createdAt: string;
+}
+
+export interface SatisfactionRatingRecord {
+  id: string;
+  complaintId: string;
+  trackingNumber: string;
+  serviceScore: number;
+  speedScore: number;
+  communicationScore: number;
+  resolutionScore: number;
+  comment: string;
+  createdAt: string;
+}
+
+export interface NotificationRecord {
+  id: string;
+  recipientType: 'officer' | 'citizen';
+  recipientUserId: string | null;
+  complaintId: string;
+  trackingNumber: string;
+  channel: 'system' | 'email' | 'sms';
+  title: string;
+  message: string;
+  isRead: boolean;
+  createdAt: string;
+}
+
+export interface AuditLogRecord {
+  id: string;
+  actorId: string;
+  actorName: string;
+  actorRole: UserRole;
+  action: string;
+  targetType: 'complaint' | 'user' | 'department' | 'category' | 'settings' | 'auth' | 'news' | 'faq';
+  targetId: string;
+  summary: string;
+  createdAt: string;
+}
+
+export interface NewsRecord {
+  id: string;
+  title: string;
+  summary: string;
+  content: string;
+  category: string;
+  imageId: string;
+  publishedAt: string;
+  isPublished: boolean;
+  authorId: string;
+}
+
+export interface FaqRecord {
+  id: string;
+  question: string;
+  answer: string;
+  order: number;
+  isActive: boolean;
+}
+
+export interface SystemSettings {
+  systemOwner: string;
+  organizationShortName: string;
+  organizationAddress: string;
+  contactPhone: string;
+  contactHotline: string;
+  contactEmail: string;
+  officeHours: string;
+  slaDefaultDays: number;
+  allowAnonymous: boolean;
+  maxAttachments: number;
+  maxFileSizeMb: number;
+  allowedFileTypes: string[];
+  enableEmailNotification: boolean;
+  enableSmsNotification: boolean;
+  privacyPolicyText: string;
+  submissionGuidelines: string;
+}
+
+export interface ImageSeedCatalog {
+  banners: Array<{ id: string; url: string; alt: string }>;
+  news: Array<{ id: string; url: string; alt: string }>;
+  avatars: Array<{ id: string; url: string; alt: string }>;
+  evidence: Array<{ id: string; url: string; alt: string }>;
 }

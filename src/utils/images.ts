@@ -1,35 +1,31 @@
 import imagesSeed from '../seed/images.json';
-import type { EvidenceSubmission } from '../types/domain.types';
+import type { ImageSeedCatalog } from '../types/common.types';
 
-const avatarMap = imagesSeed.avatars as Record<string, string>;
-const evidenceSampleMap = imagesSeed.evidenceSamples as Record<string, string>;
+const catalog = imagesSeed as ImageSeedCatalog;
 
-export function getSystemLogoUrl(): string {
-  if (typeof document !== 'undefined') {
-    const logoTemplate = document.getElementById('app-logo-svg');
-    const svgSource = logoTemplate?.innerHTML.trim();
-    if (svgSource && svgSource.startsWith('<svg')) {
-      return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgSource)}`;
-    }
+export function resolveImageById(idOrUrl: string): { url: string; alt: string } | null {
+  if (!idOrUrl) return null;
+  if (idOrUrl.startsWith('data:')) {
+    return { url: idOrUrl, alt: '' };
   }
-  return '/favicon.svg';
+  const all = [
+    ...catalog.banners,
+    ...catalog.news,
+    ...catalog.avatars,
+    ...catalog.evidence,
+  ];
+  const found = all.find((item) => item.id === idOrUrl);
+  return found ? { url: found.url, alt: found.alt } : null;
 }
 
-export function getAvatarUrl(avatarKey: string, avatarUrl?: string): string {
-  if (avatarUrl) {
-    return avatarUrl;
-  }
-  return avatarMap[avatarKey] ?? Object.values(avatarMap)[0] ?? '';
+export function getBannerImages() {
+  return catalog.banners;
 }
 
-export function getEvidencePreviewUrl(
-  evidence: Pick<EvidenceSubmission, 'fileDataUrl' | 'imageKey'>
-): string {
-  if (evidence.fileDataUrl) {
-    return evidence.fileDataUrl;
-  }
-  if (evidence.imageKey && evidenceSampleMap[evidence.imageKey]) {
-    return evidenceSampleMap[evidence.imageKey];
-  }
-  return '';
+export function getNewsImages() {
+  return catalog.news;
+}
+
+export function getAvatarImages() {
+  return catalog.avatars;
 }

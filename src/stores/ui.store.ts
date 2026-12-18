@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 
-export type ToastVariant = 'success' | 'error' | 'info';
+export type ToastVariant = 'success' | 'error' | 'info' | 'warning';
 
 export interface ToastItem {
   id: string;
@@ -10,25 +10,40 @@ export interface ToastItem {
 
 interface UiState {
   toasts: ToastItem[];
-  showToast: (message: string, variant?: ToastVariant) => void;
-  dismissToast: (id: string) => void;
+  isSidebarCollapsed: boolean;
+  isMobileSidebarOpen: boolean;
+  addToast: (message: string, variant?: ToastVariant) => void;
+  removeToast: (id: string) => void;
+  toggleSidebarCollapse: () => void;
+  setMobileSidebarOpen: (open: boolean) => void;
 }
 
 export const useUiStore = create<UiState>((set) => ({
   toasts: [],
-  showToast: (message, variant = 'info') => {
-    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  isSidebarCollapsed: false,
+  isMobileSidebarOpen: false,
+
+  addToast: (message, variant = 'success') => {
+    const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     set((state) => ({
       toasts: [...state.toasts, { id, message, variant }],
     }));
-    setTimeout(() => {
+    window.setTimeout(() => {
       set((state) => ({
-        toasts: state.toasts.filter((item) => item.id !== id),
+        toasts: state.toasts.filter((t) => t.id !== id),
       }));
-    }, 3500);
+    }, 4000);
   },
-  dismissToast: (id) =>
+
+  removeToast: (id) =>
     set((state) => ({
-      toasts: state.toasts.filter((item) => item.id !== id),
+      toasts: state.toasts.filter((t) => t.id !== id),
     })),
+
+  toggleSidebarCollapse: () =>
+    set((state) => ({
+      isSidebarCollapsed: !state.isSidebarCollapsed,
+    })),
+
+  setMobileSidebarOpen: (open) => set({ isMobileSidebarOpen: open }),
 }));

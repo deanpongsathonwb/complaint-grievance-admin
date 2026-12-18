@@ -1,5 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
-import { UI } from '../../constants';
+import ui from '../../constants/ui.json';
 
 interface ErrorBoundaryProps {
   children: ReactNode;
@@ -10,33 +10,40 @@ interface ErrorBoundaryState {
 }
 
 export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
-  public state: ErrorBoundaryState = {
-    hasError: false,
-  };
+  constructor(props: ErrorBoundaryProps) {
+    super(props);
+    this.state = { hasError: false };
+  }
 
-  public static getDerivedStateFromError(): ErrorBoundaryState {
+  static getDerivedStateFromError(): ErrorBoundaryState {
     return { hasError: true };
   }
 
-  public componentDidCatch(_error: Error, _errorInfo: ErrorInfo): void {
-    // Handled by fallback UI
+  componentDidCatch(_error: Error, _info: ErrorInfo): void {
+    // Error captured by boundary
   }
 
-  public render(): ReactNode {
+  render(): ReactNode {
     if (this.state.hasError) {
       return (
-        <div className="flex min-h-screen items-center justify-center bg-slate-50 p-8">
-          <div className="rounded-xl border border-slate-200 bg-white p-8 text-center shadow-sm max-w-md w-full">
-            <h1 className="text-lg font-semibold text-slate-900">
-              {UI.errors.boundaryTitle}
-            </h1>
-            <p className="mt-2 text-sm text-slate-600">
-              {UI.errors.boundaryMessage}
-            </p>
-          </div>
+        <div className="flex min-h-[240px] flex-col items-center justify-center rounded-xl border border-rose-200 bg-rose-50 p-8 text-center">
+          <h2 className="text-lg font-semibold text-rose-900">
+            {ui.common.labels.errorTitle}
+          </h2>
+          <p className="mt-2 text-sm text-rose-700">
+            {ui.common.labels.errorDescription}
+          </p>
+          <button
+            type="button"
+            onClick={() => this.setState({ hasError: false })}
+            className="mt-4 rounded-lg bg-rose-700 px-4 py-2 text-sm font-medium text-white hover:bg-rose-800"
+          >
+            {ui.common.labels.retry}
+          </button>
         </div>
       );
     }
+
     return this.props.children;
   }
 }

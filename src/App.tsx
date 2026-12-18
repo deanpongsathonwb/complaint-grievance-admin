@@ -1,38 +1,16 @@
-import { useEffect } from 'react';
-import { RouterProvider } from 'react-router';
+import { Suspense } from 'react';
+import { RouterProvider } from 'react-router-dom';
 import { ErrorBoundary } from './components/feedback/ErrorBoundary';
+import { LoadingState } from './components/feedback/LoadingState';
 import { ToastContainer } from './components/feedback/Toast';
-import { appRouter } from './routes';
-import { useAppStore } from './stores/app.store';
-import { useAuthStore } from './stores/auth.store';
+import { router } from './routes';
 
 export function App() {
-  const hydrateFromServer = useAppStore((state) => state.hydrateFromServer);
-  const validateCurrentSession = useAuthStore(
-    (state) => state.validateCurrentSession
-  );
-
-  useEffect(() => {
-    const syncData = async () => {
-      await hydrateFromServer();
-      await validateCurrentSession();
-    };
-
-    void syncData();
-
-    const handleFocus = () => {
-      void syncData();
-    };
-
-    window.addEventListener('focus', handleFocus);
-    return () => {
-      window.removeEventListener('focus', handleFocus);
-    };
-  }, [hydrateFromServer, validateCurrentSession]);
-
   return (
     <ErrorBoundary>
-      <RouterProvider router={appRouter} />
+      <Suspense fallback={<LoadingState />}>
+        <RouterProvider router={router} />
+      </Suspense>
       <ToastContainer />
     </ErrorBoundary>
   );

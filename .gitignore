@@ -1,5 +1,22 @@
+# Dependencies & build output
 node_modules
 dist
 dist-ssr
+*.tsbuildinfo
 *.local
+
+# Environment & credentials
+.env*
+.clasprc.json
+
+# Editor & OS files
+.vscode/*
+!.vscode/extensions.json
+.idea
 .DS_Store
+Thumbs.db
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?

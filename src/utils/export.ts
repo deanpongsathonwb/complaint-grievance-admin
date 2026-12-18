@@ -1,469 +1,290 @@
-import type {
-  DailySummaryRow,
-  StudentAttendanceReportRow,
-} from '../types/domain.types';
-import {
-  buildXlsxBytes,
-  colLetter,
-  type XlsxCell,
-  type XlsxSheet,
-} from './xlsx.ts';
+export interface ExportColumn<T> {
+  header: string;
+  accessor: (row: T) => string | number;
+}
 
-function escapeCsvCell(value: string | number): string {
+export interface PrintTemplateConfig {
+  title: string;
+  systemName: string;
+  systemOwner: string;
+  logoUrl: string;
+  printedAtLabel: string;
+  printedAtValue: string;
+  printedByLabel: string;
+  printedByValue: string;
+  totalRecordsLabel: string;
+  totalRecordsValue: string;
+  reporterTitle: string;
+  approverTitle: string;
+  dateLineLabel: string;
+  onPopupBlocked?: () => void;
+}
+
+const FORMULA_PREFIX_REGEX = /^[=+\-@\t\r]/;
+
+export function sanitizeSpreadsheetCell(value: string | number): string | number {
+  if (typeof value === 'number') return value;
   const str = String(value ?? '');
-  if (str.includes(',') || str.includes('"') || str.includes('\n')) {
-    return `"${str.replace(/"/g, '""')}"`;
+  if (FORMULA_PREFIX_REGEX.test(str)) {
+    return `'${str}`;
   }
   return str;
 }
 
-function computeColWidths(rows: XlsxCell[][], startRowIndex: number): number[] {
-  const maxCols = rows[startRowIndex]?.length ?? 0;
-  const widths: number[] = [];
-  for (let c = 0; c < maxCols; c++) {
-    let maxLen = 12;
-    for (let r = startRowIndex; r < rows.length; r++) {
-      const cell = rows[r]?.[c];
-      if (!cell) continue;
-      const len = String(cell.value ?? '').length;
-      if (len > maxLen) maxLen = len;
-    }
-    widths.push(Math.min(48, Math.max(16, maxLen + 8)));
-  }
-  return widths;
-}
-
-function buildTemplatedSheet(
-  sheetName: string,
-  titleBanner: string,
-  subtitleMeta: string,
-  kpiRow: XlsxCell[] | undefined,
-  headerRow: XlsxCell[],
-  bodyRows: XlsxCell[][],
-  footerRow?: XlsxCell[]
-): XlsxSheet {
-  const colCount = headerRow.length;
-  const blankTitleRest: XlsxCell[] = Array.from(
-    { length: Math.max(0, colCount - 1) },
-    () => ({ value: '', type: 'string', styleIndex: 1 })
-  );
-  const blankSubRest: XlsxCell[] = Array.from(
-    { length: Math.max(0, colCount - 1) },
-    () => ({ value: '', type: 'string', styleIndex: 2 })
-  );
-  const spacerRow: XlsxCell[] = Array.from({ length: colCount }, () => ({
-    value: '',
-    type: 'string',
-  }));
-
-  const rows: XlsxCell[][] = [
-    [{ value: titleBanner, type: 'string', styleIndex: 1 }, ...blankTitleRest],
-    [{ value: subtitleMeta, type: 'string', styleIndex: 2 }, ...blankSubRest],
-  ];
-
-  const rowHeights: Record<number, number> = { 0: 34, 1: 22 };
-  let headerRowIdx = 3;
-
-  if (kpiRow && kpiRow.length > 0) {
-    const paddedKpi = [...kpiRow];
-    while (paddedKpi.length < colCount) {
-      paddedKpi.push({ value: '', type: 'string' });
-    }
-    rows.push(spacerRow);
-    rows.push(paddedKpi);
-    rows.push(spacerRow);
-    rowHeights[2] = 8;
-    rowHeights[3] = 24;
-    rowHeights[4] = 8;
-    headerRowIdx = 5;
-  } else {
-    rows.push(spacerRow);
-    rowHeights[2] = 10;
-    headerRowIdx = 3;
-  }
-
-  rowHeights[headerRowIdx] = 26;
-  rows.push(headerRow, ...bodyRows);
-  if (footerRow) {
-    rowHeights[rows.length] = 24;
-    rows.push(footerRow);
-  }
-
-  const lastColLetter = colLetter(colCount - 1);
-  const headerExcelRow = headerRowIdx + 1;
-  const lastDataExcelRow = headerExcelRow + bodyRows.length;
-
-  return {
-    name: sheetName,
-    rows,
-    merges: [
-      { startRow: 0, startCol: 0, endRow: 0, endCol: colCount - 1 },
-      { startRow: 1, startCol: 0, endRow: 1, endCol: colCount - 1 },
-    ],
-    colWidths: computeColWidths(rows, headerRowIdx),
-    rowHeights,
-    freezeRow: headerExcelRow,
-    autoFilterRef: `A${headerExcelRow}:${lastColLetter}${lastDataExcelRow}`,
-  };
-}
-
-export interface ExportHeadersConfig {
-  reportTitle: string;
-  reportMeta: string;
-  sheetSummaryName: string;
-  sheetStudentsName: string;
-  totalLabel: string;
-  date: string;
-  classroom: string;
-  totalStudents: string;
-  present: string;
-  late: string;
-  absent: string;
-  leave: string;
-  attendanceRate: string;
-  studentCode: string;
-  studentName: string;
-  totalRecorded: string;
-  evidenceCount: string;
-}
-
-export function buildCsvContent(
-  dailyRows: DailySummaryRow[],
-  headers: ExportHeadersConfig
-): string {
-  const headerRow = [
-    headers.date,
-    headers.classroom,
-    headers.totalStudents,
-    headers.present,
-    headers.late,
-    headers.absent,
-    headers.leave,
-    headers.attendanceRate,
-  ];
-  const lines = [headerRow.map(escapeCsvCell).join(',')];
-
-  for (const row of dailyRows) {
-    lines.push(
-      [
-        row.date,
-        row.classroomName,
-        row.totalStudents,
-        row.presentCount,
-        row.lateCount,
-        row.absentCount,
-        row.leaveCount,
-        row.attendanceRate,
-      ]
-        .map(escapeCsvCell)
-        .join(',')
-    );
-  }
-  return `\uFEFF${lines.join('\r\n')}`;
-}
-
-export function buildExcelWorkbookBytes(
-  dailyRows: DailySummaryRow[],
-  studentRows: StudentAttendanceReportRow[],
-  headers: ExportHeadersConfig
-): Uint8Array {
-  const summaryHeader: XlsxCell[] = [
-    headers.date,
-    headers.classroom,
-    headers.totalStudents,
-    headers.present,
-    headers.late,
-    headers.absent,
-    headers.leave,
-    headers.attendanceRate,
-  ].map((text) => ({ value: text, type: 'string', styleIndex: 3 }));
-
-  const summaryBody: XlsxCell[][] = dailyRows.map((r, idx) => {
-    const tStyle = idx % 2 === 0 ? 4 : 5;
-    const nStyle = idx % 2 === 0 ? 7 : 8;
-    return [
-      { value: r.date, type: 'string', styleIndex: tStyle },
-      { value: r.classroomName, type: 'string', styleIndex: tStyle },
-      { value: r.totalStudents, type: 'number', styleIndex: nStyle },
-      { value: r.presentCount, type: 'number', styleIndex: nStyle },
-      { value: r.lateCount, type: 'number', styleIndex: nStyle },
-      { value: r.absentCount, type: 'number', styleIndex: nStyle },
-      { value: r.leaveCount, type: 'number', styleIndex: nStyle },
-      { value: r.attendanceRate, type: 'number', styleIndex: nStyle },
-    ];
-  });
-
-  const dataStartRow = 7; // Row 1 Title, 2 Meta, 3 Spacer, 4 KPI, 5 Spacer, 6 Header, 7+ Data
-  const dataEndRow = 6 + dailyRows.length;
-
-  const summaryKpiRow: XlsxCell[] | undefined =
-    dailyRows.length > 0
-      ? [
-          { value: headers.present, type: 'string', styleIndex: 10 },
-          {
-            value: 0,
-            type: 'number',
-            formula: `SUM(D${dataStartRow}:D${dataEndRow})`,
-            styleIndex: 11,
-          },
-          { value: headers.late, type: 'string', styleIndex: 10 },
-          {
-            value: 0,
-            type: 'number',
-            formula: `SUM(E${dataStartRow}:E${dataEndRow})`,
-            styleIndex: 11,
-          },
-          { value: headers.absent, type: 'string', styleIndex: 10 },
-          {
-            value: 0,
-            type: 'number',
-            formula: `SUM(F${dataStartRow}:F${dataEndRow})`,
-            styleIndex: 11,
-          },
-          { value: headers.attendanceRate, type: 'string', styleIndex: 10 },
-          {
-            value: 0,
-            type: 'number',
-            formula: `ROUND(AVERAGE(H${dataStartRow}:H${dataEndRow}),0)`,
-            styleIndex: 11,
-          },
-        ]
-      : undefined;
-
-  let summaryFooter: XlsxCell[] | undefined;
-  if (dailyRows.length > 0) {
-    summaryFooter = [
-      { value: headers.totalLabel, type: 'string', styleIndex: 6 },
-      { value: '', type: 'string', styleIndex: 6 },
-      {
-        value: 0,
-        type: 'number',
-        formula: `SUM(C${dataStartRow}:C${dataEndRow})`,
-        styleIndex: 9,
-      },
-      {
-        value: 0,
-        type: 'number',
-        formula: `SUM(D${dataStartRow}:D${dataEndRow})`,
-        styleIndex: 9,
-      },
-      {
-        value: 0,
-        type: 'number',
-        formula: `SUM(E${dataStartRow}:E${dataEndRow})`,
-        styleIndex: 9,
-      },
-      {
-        value: 0,
-        type: 'number',
-        formula: `SUM(F${dataStartRow}:F${dataEndRow})`,
-        styleIndex: 9,
-      },
-      {
-        value: 0,
-        type: 'number',
-        formula: `SUM(G${dataStartRow}:G${dataEndRow})`,
-        styleIndex: 9,
-      },
-      {
-        value: 0,
-        type: 'number',
-        formula: `ROUND(AVERAGE(H${dataStartRow}:H${dataEndRow}),0)`,
-        styleIndex: 9,
-      },
-    ];
-  }
-
-  const studentHeader: XlsxCell[] = [
-    headers.studentCode,
-    headers.studentName,
-    headers.classroom,
-    headers.totalRecorded,
-    headers.present,
-    headers.late,
-    headers.absent,
-    headers.leave,
-    headers.attendanceRate,
-    headers.evidenceCount,
-  ].map((text) => ({ value: text, type: 'string', styleIndex: 3 }));
-
-  const studentBody: XlsxCell[][] = studentRows.map((s, idx) => {
-    const tStyle = idx % 2 === 0 ? 4 : 5;
-    const nStyle = idx % 2 === 0 ? 7 : 8;
-    return [
-      { value: s.studentCode, type: 'string', styleIndex: tStyle },
-      { value: s.studentName, type: 'string', styleIndex: tStyle },
-      { value: s.classroomName, type: 'string', styleIndex: tStyle },
-      { value: s.totalRecorded, type: 'number', styleIndex: nStyle },
-      { value: s.presentCount, type: 'number', styleIndex: nStyle },
-      { value: s.lateCount, type: 'number', styleIndex: nStyle },
-      { value: s.absentCount, type: 'number', styleIndex: nStyle },
-      { value: s.leaveCount, type: 'number', styleIndex: nStyle },
-      { value: s.attendanceRate, type: 'number', styleIndex: nStyle },
-      { value: s.evidenceCount, type: 'number', styleIndex: nStyle },
-    ];
-  });
-
-  return buildXlsxBytes([
-    buildTemplatedSheet(
-      headers.sheetSummaryName,
-      headers.reportTitle,
-      headers.reportMeta,
-      summaryKpiRow,
-      summaryHeader,
-      summaryBody,
-      summaryFooter
-    ),
-    buildTemplatedSheet(
-      headers.sheetStudentsName,
-      headers.reportTitle,
-      headers.reportMeta,
-      undefined,
-      studentHeader,
-      studentBody
-    ),
-  ]);
-}
-
-export interface HistoryExportRow {
-  date: string;
-  classroomName: string;
-  studentName: string;
-  statusLabel: string;
-  checkInTime: string;
-  note: string;
-}
-
-export interface HistoryExportHeaders {
-  reportTitle: string;
-  reportMeta: string;
-  totalLabel: string;
-  sheetName: string;
-  date: string;
-  classroom: string;
-  studentName: string;
-  status: string;
-  checkInTime: string;
-  note: string;
-}
-
-export function buildHistoryCsvContent(
-  rows: HistoryExportRow[],
-  headers: HistoryExportHeaders
-): string {
-  const headerRow = [
-    headers.date,
-    headers.classroom,
-    headers.studentName,
-    headers.status,
-    headers.checkInTime,
-    headers.note,
-  ];
-  const lines = [headerRow.map(escapeCsvCell).join(',')];
-  for (const r of rows) {
-    lines.push(
-      [
-        r.date,
-        r.classroomName,
-        r.studentName,
-        r.statusLabel,
-        r.checkInTime,
-        r.note,
-      ]
-        .map(escapeCsvCell)
-        .join(',')
-    );
-  }
-  return `\uFEFF${lines.join('\r\n')}`;
-}
-
-export function buildHistoryExcelBytes(
-  rows: HistoryExportRow[],
-  headers: HistoryExportHeaders
-): Uint8Array {
-  const headerCells: XlsxCell[] = [
-    headers.date,
-    headers.classroom,
-    headers.studentName,
-    headers.status,
-    headers.checkInTime,
-    headers.note,
-  ].map((text) => ({ value: text, type: 'string', styleIndex: 3 }));
-
-  const bodyRows: XlsxCell[][] = rows.map((r, idx) => {
-    const tStyle = idx % 2 === 0 ? 4 : 5;
-    return [
-      { value: r.date, type: 'string', styleIndex: tStyle },
-      { value: r.classroomName, type: 'string', styleIndex: tStyle },
-      { value: r.studentName, type: 'string', styleIndex: tStyle },
-      { value: r.statusLabel, type: 'string', styleIndex: tStyle },
-      { value: r.checkInTime, type: 'string', styleIndex: tStyle },
-      { value: r.note, type: 'string', styleIndex: tStyle },
-    ];
-  });
-
-  const dataStartRow = 7;
-  const dataEndRow = 6 + rows.length;
-
-  const kpiRow: XlsxCell[] | undefined =
-    rows.length > 0
-      ? [
-          { value: headers.totalLabel, type: 'string', styleIndex: 10 },
-          {
-            value: 0,
-            type: 'number',
-            formula: `COUNTA(C${dataStartRow}:C${dataEndRow})`,
-            styleIndex: 11,
-          },
-          { value: '', type: 'string' },
-          { value: '', type: 'string' },
-          { value: '', type: 'string' },
-          { value: '', type: 'string' },
-        ]
-      : undefined;
-
-  let footerRow: XlsxCell[] | undefined;
-  if (rows.length > 0) {
-    footerRow = [
-      { value: headers.totalLabel, type: 'string', styleIndex: 6 },
-      { value: '', type: 'string', styleIndex: 6 },
-      {
-        value: 0,
-        type: 'number',
-        formula: `COUNTA(C${dataStartRow}:C${dataEndRow})`,
-        styleIndex: 9,
-      },
-      { value: '', type: 'string', styleIndex: 6 },
-      { value: '', type: 'string', styleIndex: 6 },
-      { value: '', type: 'string', styleIndex: 6 },
-    ];
-  }
-
-  return buildXlsxBytes([
-    buildTemplatedSheet(
-      headers.sheetName,
-      headers.reportTitle,
-      headers.reportMeta,
-      kpiRow,
-      headerCells,
-      bodyRows,
-      footerRow
-    ),
-  ]);
-}
-
-export function triggerFileDownload(
-  content: BlobPart,
+export async function exportToExcel<T>(
+  rows: T[],
+  columns: ExportColumn<T>[],
   fileName: string,
-  mimeType: string
-): void {
-  const blob = new Blob([content], { type: mimeType });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = fileName;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  URL.revokeObjectURL(url);
+  sheetName: string
+): Promise<boolean> {
+  if (rows.length === 0) return false;
+
+  const XLSX = await import('xlsx');
+  const data = rows.map((row) => {
+    const obj: Record<string, string | number> = {};
+    columns.forEach((col) => {
+      obj[col.header] = sanitizeSpreadsheetCell(col.accessor(row));
+    });
+    return obj;
+  });
+
+  const worksheet = XLSX.utils.json_to_sheet(data);
+  worksheet['!cols'] = columns.map((col) => {
+    const maxCellLen = rows.reduce((max, r) => {
+      const len = String(col.accessor(r) ?? '').length;
+      return Math.max(max, len);
+    }, col.header.length);
+    return { wch: Math.min(Math.max(maxCellLen + 4, 14), 48) };
+  });
+
+  const workbook = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(workbook, worksheet, sheetName.slice(0, 31));
+  XLSX.writeFile(workbook, `${fileName}.xlsx`);
+  return true;
+}
+
+function collectActiveFontStyles(): string {
+  const links: string[] = [];
+  document.querySelectorAll('link[rel="stylesheet"]').forEach((el) => {
+    const href = el.getAttribute('href');
+    if (href) {
+      links.push(`<link rel="stylesheet" href="${escapeHtml(href)}" />`);
+    }
+  });
+
+  const fontFaceRules: string[] = [];
+  try {
+    for (const sheet of Array.from(document.styleSheets)) {
+      try {
+        const rules = sheet.cssRules;
+        if (!rules) continue;
+        for (const rule of Array.from(rules)) {
+          if (rule instanceof CSSFontFaceRule) {
+            fontFaceRules.push(rule.cssText);
+          }
+        }
+      } catch {
+        // Ignore cross-origin stylesheets
+      }
+    }
+  } catch {
+    // Ignore stylesheet inspection errors
+  }
+
+  return `${links.join('\n')}\n<style>${fontFaceRules.join('\n')}</style>`;
+}
+
+export function exportToPdfPrint<T>(
+  rows: T[],
+  columns: ExportColumn<T>[],
+  config: PrintTemplateConfig
+): boolean {
+  if (rows.length === 0) return false;
+
+  const computedFont = window.getComputedStyle(document.body).fontFamily;
+  const fontStyles = collectActiveFontStyles();
+  const absoluteLogoUrl = config.logoUrl.startsWith('http')
+    ? config.logoUrl
+    : `${window.location.origin}${config.logoUrl}`;
+
+  const headerCells = columns.map((c) => `<th>${escapeHtml(c.header)}</th>`).join('');
+  const bodyRows = rows
+    .map(
+      (row) =>
+        `<tr>${columns
+          .map((c) => `<td>${escapeHtml(String(c.accessor(row) ?? ''))}</td>`)
+          .join('')}</tr>`
+    )
+    .join('');
+
+  const html = `<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <title>${escapeHtml(config.title)}</title>
+  ${fontStyles}
+  <style>
+    @page {
+      size: A4 landscape;
+      margin: 14mm 16mm;
+    }
+    * {
+      box-sizing: border-box;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+    body {
+      font-family: ${computedFont};
+      margin: 0;
+      color: #0f172a;
+      font-size: 11px;
+      line-height: 1.45;
+    }
+    .report-header {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 16px;
+      border-bottom: 2px solid #1e3a8a;
+      padding-bottom: 10px;
+      margin-bottom: 12px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .brand img {
+      width: 40px;
+      height: 40px;
+      border-radius: 8px;
+    }
+    .brand-title {
+      font-size: 15px;
+      font-weight: 700;
+      color: #1e3a8a;
+      margin: 0;
+    }
+    .brand-owner {
+      font-size: 11px;
+      color: #475569;
+      margin: 2px 0 0 0;
+    }
+    .report-meta {
+      text-align: right;
+      font-size: 10px;
+      color: #334155;
+    }
+    .report-meta p {
+      margin: 2px 0;
+    }
+    .report-title {
+      font-size: 14px;
+      font-weight: 700;
+      margin: 0 0 10px 0;
+      color: #0f172a;
+    }
+    table {
+      width: 100%;
+      table-layout: fixed;
+      border-collapse: collapse;
+      font-variant-numeric: tabular-nums;
+    }
+    thead {
+      display: table-header-group;
+    }
+    tr {
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+    th, td {
+      border: 1px solid #cbd5e1;
+      padding: 6px 8px;
+      text-align: left;
+      vertical-align: top;
+      word-wrap: break-word;
+      overflow-wrap: break-word;
+    }
+    th {
+      background-color: #f1f5f9;
+      font-weight: 600;
+      color: #1e293b;
+    }
+    .signatures {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 32px;
+      margin-top: 28px;
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+    .sig-box {
+      text-align: center;
+      font-size: 11px;
+      color: #334155;
+    }
+    .sig-line {
+      margin: 36px auto 6px auto;
+      width: 220px;
+      border-bottom: 1px dotted #64748b;
+    }
+  </style>
+</head>
+<body>
+  <header class="report-header">
+    <div class="brand">
+      <img src="${escapeHtml(absoluteLogoUrl)}" alt="" />
+      <div>
+        <p class="brand-title">${escapeHtml(config.systemName)}</p>
+        <p class="brand-owner">${escapeHtml(config.systemOwner)}</p>
+      </div>
+    </div>
+    <div class="report-meta">
+      <p><strong>${escapeHtml(config.printedAtLabel)}</strong> ${escapeHtml(config.printedAtValue)}</p>
+      <p><strong>${escapeHtml(config.printedByLabel)}</strong> ${escapeHtml(config.printedByValue)}</p>
+      <p><strong>${escapeHtml(config.totalRecordsLabel)}</strong> ${escapeHtml(config.totalRecordsValue)}</p>
+    </div>
+  </header>
+  <h1 class="report-title">${escapeHtml(config.title)}</h1>
+  <table>
+    <thead><tr>${headerCells}</tr></thead>
+    <tbody>${bodyRows}</tbody>
+  </table>
+  <footer class="signatures">
+    <div class="sig-box">
+      <div class="sig-line"></div>
+      <p>${escapeHtml(config.reporterTitle)}</p>
+      <p>${escapeHtml(config.dateLineLabel)}</p>
+    </div>
+    <div class="sig-box">
+      <div class="sig-line"></div>
+      <p>${escapeHtml(config.approverTitle)}</p>
+      <p>${escapeHtml(config.dateLineLabel)}</p>
+    </div>
+  </footer>
+</body>
+</html>`;
+
+  const printWin = window.open('', '_blank', 'width=1120,height=780');
+  if (!printWin) {
+    config.onPopupBlocked?.();
+    return false;
+  }
+  printWin.document.open();
+  printWin.document.write(html);
+  printWin.document.close();
+  printWin.focus();
+  window.setTimeout(() => {
+    printWin.print();
+  }, 400);
+  return true;
+}
+
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
