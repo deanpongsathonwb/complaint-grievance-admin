@@ -162,8 +162,7 @@ const adminRoutes: RouteObject[] = [
 ];
 
 const surface = import.meta.env.VITE_APP_SURFACE || 'all';
-const createRouter =
-  import.meta.env.VITE_GAS_MODE === 'true' ? createHashRouter : createBrowserRouter;
+const isGasMode = import.meta.env.VITE_GAS_MODE === 'true';
 
 const activeRoutes: RouteObject[] =
   surface === 'public'
@@ -191,4 +190,8 @@ const activeRoutes: RouteObject[] =
           },
         ];
 
-export const router = createRouter(activeRoutes);
+export const router = isGasMode
+  ? createHashRouter(activeRoutes)
+  : createBrowserRouter(activeRoutes, {
+      basename: import.meta.env.BASE_URL,
+    });
