@@ -10,9 +10,24 @@ export default function TrackComplaintPage() {
   const navigate = useNavigate();
   const complaints = useAppStore((s) => s.complaints);
 
+  const hydrateFromServer = useAppStore((s) => s.hydrateFromServer);
   const [trackingNumber, setTrackingNumber] = useState('');
   const [verifyContact, setVerifyContact] = useState('');
   const [error, setError] = useState('');
+  const [isSearching, setIsSearching] = useState(false);
+
+  const proceedWithFound = (found: (typeof complaints)[number]) => {
+    if (!found.isAnonymous && verifyContact.trim()) {
+      const contactInput = verifyContact.trim().toLowerCase();
+      const phoneMatch = String(found.reporterPhone ?? '').trim().toLowerCase() === contactInput;
+      const emailMatch = String(found.reporterEmail ?? '').trim().toLowerCase() === contactInput;
+      if (!phoneMatch && !emailMatch) {
+        setError(ui.trackPage.notFoundMessage);
+        return;
+      }
+    }
+    navigate(`/track/${encodeURIComponent(found.trackingNumber)}`);
+  };
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -23,23 +38,53 @@ export default function TrackComplaintPage() {
       return;
     }
 
-    const found = complaints.find((c) => c.trackingNumber.toUpperCase() === normalized);
-    if (!found) {
-      setError(ui.trackPage.notFoundMessage);
+    // Tier 1: Local state lookup (case-insensitive & whitespace-trimmed)
+    const localFound = complaints.find((c) => String(c.trackingNumber ?? '').trim().toUpperCase() === normalized);
+    if (localFound) {
+      proceedWithFound(localFound);
       return;
     }
 
-    if (!found.isAnonymous && verifyContact.trim()) {
-      const contactInput = verifyContact.trim().toLowerCase();
-      const phoneMatch = found.reporterPhone.toLowerCase() === contactInput;
-      const emailMatch = found.reporterEmail.toLowerCase() === contactInput;
-      if (!phoneMatch && !emailMatch) {
-        setError(ui.trackPage.notFoundMessage);
-        return;
-      }
+    // Tier 2: Backend fallback via google.script.run
+    const g = (globalThis as {
+      google?: {
+        script?: {
+          run?: {
+            withSuccessHandler: (cb: (res: { complaint?: (typeof complaints)[number]; histories?: unknown[]; ratings?: unknown[] } | null) => void) => {
+              withFailureHandler: (cb: () => void) => {
+                searchComplaintByTracking?: (q: string) => void;
+              };
+            };
+          };
+        };
+      };
+    }).google;
+
+    if (g?.script?.run) {
+      setIsSearching(true);
+      g.script.run
+        .withSuccessHandler((res) => {
+          setIsSearching(false);
+          if (!res?.complaint) {
+            setError(ui.trackPage.notFoundMessage);
+            return;
+          }
+          hydrateFromServer({
+            complaints: [res.complaint],
+            histories: Array.isArray(res.histories) ? (res.histories as never[]) : [],
+            ratings: Array.isArray(res.ratings) ? (res.ratings as never[]) : [],
+          });
+          proceedWithFound(res.complaint);
+        })
+        .withFailureHandler(() => {
+          setIsSearching(false);
+          setError(ui.trackPage.notFoundMessage);
+        })
+        .searchComplaintByTracking?.(normalized);
+      return;
     }
 
-    navigate(`/track/${encodeURIComponent(found.trackingNumber)}`);
+    setError(ui.trackPage.notFoundMessage);
   };
 
   return (
@@ -90,10 +135,15 @@ export default function TrackComplaintPage() {
 
           <button
             type="submit"
-            className="flex w-full items-center justify-center gap-2 rounded-lg bg-blue-800 px-5 py-3 text-sm font-semibold text-white hover:bg-blue-900"
+            disabled={isSearching}
+            aria-busy={isSearching}
+            className="flex w-full items-center justify-center gap-2 rounded-lg bg-blue-800 px-5 py-3 text-sm font-semibold text-white hover:bg-blue-900 disabled:cursor-not-allowed disabled:opacity-70"
           >
-            <AppIcon name="search" className="h-4 w-4" />
-            <span>{ui.trackPage.searchButton}</span>
+            <AppIcon
+              name={isSearching ? 'refresh' : 'search'}
+              className={`h-4 w-4 ${isSearching ? 'animate-spin' : ''}`}
+            />
+            <span>{isSearching ? ui.loading.searching : ui.trackPage.searchButton}</span>
           </button>
         </form>
 

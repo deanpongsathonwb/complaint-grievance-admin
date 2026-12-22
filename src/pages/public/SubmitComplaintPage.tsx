@@ -6,7 +6,13 @@ import { ROUTES } from '../../constants/routes';
 import ui from '../../constants/ui.json';
 import { useAppStore } from '../../stores/app.store';
 import { useUiStore } from '../../stores/ui.store';
-import type { AttachmentItem, ComplaintPriority, ContactChannel } from '../../types/common.types';
+import type { ComplaintPriority, ContactChannel } from '../../types/common.types';
+import {
+  createLocalPreviewAttachment,
+  revokeLocalPreview,
+  uploadPendingAttachmentsOnSubmit,
+  type PendingAttachment,
+} from '../../utils/fileUpload';
 import { formatFileSize } from '../../utils/format';
 import { segmentThaiText } from '../../utils/textWrap';
 import {
@@ -29,7 +35,9 @@ export default function SubmitComplaintPage() {
   const addToast = useUiStore((s) => s.addToast);
 
   const [step, setStep] = useState(0);
-  const [attachments, setAttachments] = useState<AttachmentItem[]>([]);
+  const [pendingAttachments, setPendingAttachments] = useState<PendingAttachment[]>([]);
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [fileError, setFileError] = useState('');
   const [confirmOpen, setConfirmOpen] = useState(false);
 
@@ -72,13 +80,13 @@ export default function SubmitComplaintPage() {
     const files = Array.from(e.target.files ?? []);
     if (files.length === 0) return;
 
-    if (attachments.length + files.length > settings.maxAttachments) {
+    if (pendingAttachments.length + files.length > settings.maxAttachments) {
       setFileError(`${ui.submitPage.fileLimitError} (${settings.maxAttachments})`);
       return;
     }
 
     const maxBytes = settings.maxFileSizeMb * 1024 * 1024;
-    const nextItems: AttachmentItem[] = [];
+    const nextItems: PendingAttachment[] = [];
 
     for (const file of files) {
       if (!settings.allowedFileTypes.includes(file.type)) {
@@ -89,22 +97,19 @@ export default function SubmitComplaintPage() {
         setFileError(`${ui.submitPage.fileSizeError} (${settings.maxFileSizeMb} ${ui.common.labels.mbUnit})`);
         return;
       }
-      nextItems.push({
-        id: `att-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        name: file.name,
-        sizeBytes: file.size,
-        mimeType: file.type,
-        url: '',
-        uploadedAt: new Date().toISOString(),
-      });
+      nextItems.push(createLocalPreviewAttachment(file));
     }
 
-    setAttachments((prev) => [...prev, ...nextItems]);
+    setPendingAttachments((prev) => [...prev, ...nextItems]);
     e.target.value = '';
   };
 
   const removeAttachment = (id: string) => {
-    setAttachments((prev) => prev.filter((item) => item.id !== id));
+    setPendingAttachments((prev) => {
+      const target = prev.find((p) => p.item.id === id);
+      if (target?.previewUrl) revokeLocalPreview(target.previewUrl);
+      return prev.filter((p) => p.item.id !== id);
+    });
   };
 
   const handleNextStep = async () => {
@@ -131,21 +136,38 @@ export default function SubmitComplaintPage() {
     setConfirmOpen(true);
   };
 
-  const handleConfirmedSubmit = () => {
-    const values = getValues();
-    const created = submitComplaint(
-      {
-        ...values,
-        departmentId: values.departmentId || null,
-        attachments,
-      },
-      ui.statuses.pending_intake.citizenDescription,
-      ui.submitPage.stepLabels[3],
-      ui.statuses.pending_intake.label
-    );
-    setConfirmOpen(false);
-    addToast(ui.submitPage.submitSuccessToast, 'success');
-    navigate(`${ROUTES.PUBLIC.CONFIRMATION}?tracking=${encodeURIComponent(created.trackingNumber)}`);
+  const handleConfirmedSubmit = async () => {
+    if (isSubmitting) return;
+    setIsSubmitting(true);
+    try {
+      const uploadedAttachments = await uploadPendingAttachmentsOnSubmit(
+        pendingAttachments,
+        'complaints.evidence',
+        (pct) => setUploadProgress(pct),
+        `pending-${Date.now()}`
+      );
+      pendingAttachments.forEach((p) => revokeLocalPreview(p.previewUrl));
+
+      const values = getValues();
+      const created = submitComplaint(
+        {
+          ...values,
+          departmentId: values.departmentId || null,
+          attachments: uploadedAttachments,
+        },
+        ui.statuses.pending_intake.citizenDescription,
+        ui.submitPage.stepLabels[3],
+        ui.statuses.pending_intake.label
+      );
+      setConfirmOpen(false);
+      addToast(ui.submitPage.submitSuccessToast, 'success');
+      navigate(`${ROUTES.PUBLIC.CONFIRMATION}?tracking=${encodeURIComponent(created.trackingNumber)}`);
+    } catch (err) {
+      addToast(err instanceof Error ? err.message : 'ไม่สามารถส่งข้อมูลได้ กรุณาลองใหม่อีกครั้ง', 'error');
+    } finally {
+      setIsSubmitting(false);
+      setUploadProgress(null);
+    }
   };
 
   const values = getValues();
@@ -540,28 +562,59 @@ export default function SubmitComplaintPage() {
 
             {fileError && <Alert variant="error">{fileError}</Alert>}
 
-            {attachments.length > 0 && (
+            {pendingAttachments.length > 0 && (
               <ul className="divide-y divide-slate-200 rounded-xl border border-slate-200">
-                {attachments.map((file) => (
-                  <li key={file.id} className="flex items-center justify-between gap-3 px-4 py-3">
-                    <div className="flex min-w-0 items-center gap-3">
-                      <AppIcon name="fileText" className="h-5 w-5 shrink-0 text-blue-700" />
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-medium text-slate-900">{file.name}</p>
-                        <p className="text-xs text-slate-500">{formatFileSize(file.sizeBytes)}</p>
+                {pendingAttachments.map((pending) => {
+                  const file = pending.item;
+                  return (
+                    <li key={file.id} className="flex items-center justify-between gap-3 px-4 py-3">
+                      <div className="flex min-w-0 items-center gap-3">
+                        {pending.previewUrl ? (
+                          <img
+                            src={pending.previewUrl}
+                            alt={file.name}
+                            className="h-10 w-10 shrink-0 rounded border border-slate-200 object-cover"
+                          />
+                        ) : (
+                          <AppIcon name="fileText" className="h-5 w-5 shrink-0 text-blue-700" />
+                        )}
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-medium text-slate-900">{file.name}</p>
+                          <p className="text-xs text-slate-500">{formatFileSize(file.sizeBytes)}</p>
+                        </div>
                       </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => removeAttachment(file.id)}
-                      className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-rose-600 hover:bg-rose-50"
-                    >
-                      <AppIcon name="trash" className="h-4 w-4" />
-                      <span>{ui.common.actions.removeFile}</span>
-                    </button>
-                  </li>
-                ))}
+                      <button
+                        type="button"
+                        onClick={() => removeAttachment(file.id)}
+                        className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-rose-600 hover:bg-rose-50"
+                      >
+                        <AppIcon name="trash" className="h-4 w-4" />
+                        <span>{ui.common.actions.removeFile}</span>
+                      </button>
+                    </li>
+                  );
+                })}
               </ul>
+            )}
+            {uploadProgress !== null && (
+              <div className="mt-3 space-y-1.5" role="status" aria-live="polite">
+                <div className="flex items-center justify-between text-xs font-medium text-slate-600">
+                  <span>{ui.loading.uploadingFiles}</span>
+                  <span>{uploadProgress}%</span>
+                </div>
+                <div
+                  role="progressbar"
+                  aria-valuenow={uploadProgress}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  className="h-2 w-full overflow-hidden rounded-full bg-slate-200"
+                >
+                  <div
+                    className="h-full bg-blue-700 transition-all"
+                    style={{ width: `${uploadProgress}%` }}
+                  />
+                </div>
+              </div>
             )}
           </div>
         )}
@@ -606,8 +659,15 @@ export default function SubmitComplaintPage() {
               </dl>
             </div>
 
-            <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs leading-relaxed text-slate-600">
-              {settings.privacyPolicyText}
+            <div className="rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-xs leading-relaxed text-amber-900">
+              {ui.submitPage.sensitiveDataWarning}
+            </div>
+
+            <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs leading-relaxed text-slate-600">
+              <p>{settings.privacyPolicyText}</p>
+              <p className="border-t border-slate-200 pt-2 text-[11px] text-slate-500">
+                {ui.submitPage.localStorageNotice}
+              </p>
             </div>
 
             <div className="space-y-3">
@@ -675,8 +735,12 @@ export default function SubmitComplaintPage() {
         isOpen={confirmOpen}
         title={ui.submitPage.confirmSubmitTitle}
         message={ui.submitPage.confirmSubmitMessage}
+        isLoading={isSubmitting}
+        loadingLabel={uploadProgress !== null ? ui.loading.uploadingFiles : ui.loading.submitting}
         onConfirm={handleConfirmedSubmit}
-        onCancel={() => setConfirmOpen(false)}
+        onCancel={() => {
+          if (!isSubmitting) setConfirmOpen(false);
+        }}
       />
     </div>
   );

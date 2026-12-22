@@ -48,16 +48,36 @@ export function removeStorageItem(key: string): void {
   }
 }
 
+function computeSeedHash(input: string): string {
+  let hash = 2166136261;
+  for (let i = 0; i < input.length; i += 1) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(16);
+}
+
+function getEffectiveSeedVersion(): string {
+  if (typeof document !== 'undefined') {
+    const seedEl = document.getElementById('gas-seed');
+    if (seedEl && seedEl.textContent) {
+      return `${SEED_VERSION}:${computeSeedHash(seedEl.textContent)}`;
+    }
+  }
+  return SEED_VERSION;
+}
+
 let hasReconciled = false;
 
 export function reconcileSeedVersion(): void {
   if (hasReconciled) return;
   hasReconciled = true;
 
+  const effectiveVersion = getEffectiveSeedVersion();
   const storedVersion = readStorageItem(STORAGE_KEYS.SEED_VERSION);
-  if (storedVersion !== SEED_VERSION) {
+  if (storedVersion !== effectiveVersion) {
     // Write SEED_VERSION independently first
-    writeStorageItem(STORAGE_KEYS.SEED_VERSION, SEED_VERSION, false);
+    writeStorageItem(STORAGE_KEYS.SEED_VERSION, effectiveVersion, false);
     // Clear only stale domain/app state (never AUTH_STATE or SEED_VERSION)
     removeStorageItem(STORAGE_KEYS.APP_STATE);
   }

@@ -1,5 +1,13 @@
+import { useUiStore } from './ui.store';
+import ui from '../constants/ui.json';
 import { create } from 'zustand';
 import { STORAGE_KEYS } from '../constants/storage';
+import {
+  normalizeCode,
+  normalizeIdentifier,
+  normalizePhoneNumber,
+  normalizeText,
+} from '../utils/format';
 import type {
   AttachmentItem,
   AuditLogRecord,
@@ -34,6 +42,8 @@ import {
   reconcileSeedVersion,
   writeStorageItem,
 } from '../storage/seedReconciler';
+import { syncImageCacheWithServer } from '../utils/images';
+import { isGasEnvironment } from '../utils/runtimeEnv';
 
 reconcileSeedVersion();
 
@@ -52,7 +62,45 @@ interface PersistedAppData {
   lastSubmittedTrackingNumber: string | null;
 }
 
+function getEmptyGasSettings(): SystemSettings {
+  return {
+    systemOwner: '',
+    organizationShortName: '',
+    organizationAddress: '',
+    contactPhone: '',
+    contactHotline: '',
+    contactEmail: '',
+    officeHours: '',
+    slaDefaultDays: 15,
+    allowAnonymous: true,
+    maxAttachments: 5,
+    maxFileSizeMb: 10,
+    allowedFileTypes: ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'],
+    enableEmailNotification: true,
+    enableSmsNotification: false,
+    enableLineNotification: true,
+    privacyPolicyText: '',
+    submissionGuidelines: '',
+  };
+}
+
 function getDefaultSeedData(): PersistedAppData {
+  if (isGasEnvironment()) {
+    return {
+      users: [],
+      departments: [],
+      categories: [],
+      complaints: [],
+      histories: [],
+      auditLogs: [],
+      notifications: [],
+      news: [],
+      faqs: [],
+      ratings: [],
+      settings: getEmptyGasSettings(),
+      lastSubmittedTrackingNumber: null,
+    };
+  }
   return {
     users: usersSeed as UserRecord[],
     departments: departmentsSeed as DepartmentRecord[],
@@ -71,6 +119,9 @@ function getDefaultSeedData(): PersistedAppData {
 
 function loadInitialAppData(): PersistedAppData {
   const defaults = getDefaultSeedData();
+  if (isGasEnvironment()) {
+    return defaults;
+  }
   try {
     const raw = readStorageItem(STORAGE_KEYS.APP_STATE);
     if (!raw) return defaults;
@@ -108,11 +159,103 @@ function loadInitialAppData(): PersistedAppData {
   }
 }
 
-function persistAppData(data: PersistedAppData): void {
+function getActiveSessionIdSafe(): string | null {
   try {
-    writeStorageItem(STORAGE_KEYS.APP_STATE, JSON.stringify(data), true);
+    const raw = readStorageItem(STORAGE_KEYS.AUTH_STATE);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { sessionId?: string | null };
+    return parsed?.sessionId ?? null;
   } catch {
-    // Graceful in-memory continuation on QuotaExceededError
+    return null;
+  }
+}
+
+function persistAppData(data: PersistedAppData): void {
+  if (!isGasEnvironment()) {
+    try {
+      writeStorageItem(STORAGE_KEYS.APP_STATE, JSON.stringify(data), true);
+    } catch {
+      // Graceful in-memory continuation on QuotaExceededError
+    }
+  }
+  try {
+    const g = (
+      globalThis as {
+        google?: {
+          script?: {
+            run?: {
+              withSuccessHandler?: (
+                cb: (res: {
+                  ok?: boolean;
+                  code?: string;
+                  reason?: string;
+                  revision?: number;
+                  fingerprint?: string;
+                  latestData?: Record<string, unknown>;
+                } | null) => void
+              ) => {
+                withFailureHandler?: (cb: () => void) => {
+                  syncEntityState?: (d: PersistedAppData & { expectedRevision?: number | null }) => void;
+                  saveAppData?: (d: PersistedAppData & { expectedRevision?: number | null }) => void;
+                };
+              };
+              syncEntityState?: (d: PersistedAppData & { expectedRevision?: number | null }) => void;
+              saveAppData?: (d: PersistedAppData & { expectedRevision?: number | null }) => void;
+            };
+          };
+        };
+      }
+    ).google;
+    const run = g?.script?.run;
+    if (!run) return;
+    const method = run.syncEntityState ? 'syncEntityState' : run.saveAppData ? 'saveAppData' : null;
+    if (!method) return;
+
+    useAppStore.setState((s) => ({
+      inFlightMutations: s.inFlightMutations + 1,
+      isMutating: true,
+    }));
+
+    const finishMutation = () => {
+      useAppStore.setState((s) => {
+        const nextCount = Math.max(0, s.inFlightMutations - 1);
+        return { inFlightMutations: nextCount, isMutating: nextCount > 0 };
+      });
+    };
+
+    const payload = {
+      ...data,
+      sessionId: getActiveSessionIdSafe(),
+      expectedRevision: useAppStore.getState().serverRevision,
+    };
+    if (run.withSuccessHandler) {
+      const handler = run.withSuccessHandler((res) => {
+        finishMutation();
+        if (res && (res.code === 'CONFLICT' || res.reason === 'CONFLICT') && res.latestData) {
+          useAppStore.getState().hydrateFromServer(res.latestData);
+          useUiStore.getState().addToast(ui.system.syncConflictToast, 'warning');
+          return;
+        }
+        if (res?.ok && (typeof res.revision === 'number' || typeof res.fingerprint === 'string')) {
+          useAppStore.setState({
+            serverRevision: typeof res.revision === 'number' ? res.revision : useAppStore.getState().serverRevision,
+            serverFingerprint: typeof res.fingerprint === 'string' ? res.fingerprint : useAppStore.getState().serverFingerprint,
+          });
+        }
+      });
+      if (handler.withFailureHandler) {
+        handler.withFailureHandler(() => {
+          finishMutation();
+        })[method]?.(payload);
+      } else {
+        (handler as unknown as Record<string, (d: unknown) => void>)[method]?.(payload);
+      }
+    } else {
+      finishMutation();
+      run[method]?.(payload);
+    }
+  } catch {
+    useAppStore.setState({ inFlightMutations: 0, isMutating: false });
   }
 }
 
@@ -189,6 +332,65 @@ interface AppStoreState extends PersistedAppData {
   deleteNews: (id: string, actor: ActorInfo) => void;
   saveFaq: (item: Omit<FaqRecord, 'id'> & { id?: string }, actor: ActorInfo) => void;
   deleteFaq: (id: string, actor: ActorInfo) => void;
+  serverRevision: number | null;
+  serverFingerprint: string | null;
+  inFlightMutations: number;
+  isMutating: boolean;
+  hydrateFromServer: (
+    serverData: Partial<PersistedAppData> & {
+      revision?: number;
+      fingerprint?: string;
+      storageSync?: { activeFileMap?: Record<string, string>; deletedFileIds?: string[] };
+    }
+  ) => void;
+}
+
+const knownServerIds: Record<string, Set<string>> = {};
+
+function mergeCollectionById<T extends { id: string; updatedAt?: string; createdAt?: string }>(
+  key: string,
+  localItems: T[],
+  serverItems: T[] | undefined
+): T[] {
+  if (!Array.isArray(serverItems)) return localItems;
+
+  if (isGasEnvironment() && serverItems.length === 0) {
+    knownServerIds[key] = new Set();
+    return [];
+  }
+
+  const prevKnown = knownServerIds[key] ?? new Set<string>();
+  const serverMap = new Map<string, T>();
+  for (const item of serverItems) {
+    if (item && item.id) {
+      serverMap.set(item.id, item);
+    }
+  }
+
+  const mergedMap = new Map<string, T>();
+
+  // 1. Add/update items from server, resolving conflicts by newer timestamp
+  for (const [id, sItem] of serverMap.entries()) {
+    const lItem = localItems.find((x) => x.id === id);
+    if (!lItem) {
+      mergedMap.set(id, sItem);
+    } else {
+      const sTime = Date.parse(sItem.updatedAt || sItem.createdAt || '') || 0;
+      const lTime = Date.parse(lItem.updatedAt || lItem.createdAt || '') || 0;
+      mergedMap.set(id, lTime > sTime ? lItem : sItem);
+    }
+  }
+
+  // 2. Preserve local items that were NOT previously known from server (pending local creations)
+  //    While removing items that WERE previously on server and are now deleted on server.
+  for (const lItem of localItems) {
+    if (!serverMap.has(lItem.id) && !prevKnown.has(lItem.id)) {
+      mergedMap.set(lItem.id, lItem);
+    }
+  }
+
+  knownServerIds[key] = new Set(serverMap.keys());
+  return Array.from(mergedMap.values());
 }
 
 const initialData = loadInitialAppData();
@@ -212,6 +414,10 @@ function extractPersisted(state: AppStoreState): PersistedAppData {
 
 export const useAppStore = create<AppStoreState>((set, get) => ({
   ...initialData,
+  serverRevision: null,
+  serverFingerprint: null,
+  inFlightMutations: 0,
+  isMutating: false,
 
   submitComplaint: (input, initialDetailLabel, initialStepLabel, nextStepLabel) => {
     const now = new Date();
@@ -231,21 +437,21 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
     const id = `cmp-${Date.now()}`;
     const newComplaint: ComplaintRecord = {
       id,
-      trackingNumber,
-      title: input.title,
-      description: input.description,
+      trackingNumber: normalizeCode(trackingNumber),
+      title: normalizeText(input.title),
+      description: normalizeText(input.description),
       typeCode: category?.typeCode ?? 'GENERAL',
       categoryId: input.categoryId,
       priority: input.priority,
       status: 'pending_intake',
       isAnonymous: input.isAnonymous,
-      reporterName: input.isAnonymous ? '' : input.reporterName,
-      reporterPhone: input.isAnonymous ? '' : input.reporterPhone,
-      reporterEmail: input.isAnonymous ? '' : input.reporterEmail,
-      reporterAddress: input.isAnonymous ? '' : input.reporterAddress,
+      reporterName: input.isAnonymous ? '' : normalizeText(input.reporterName),
+      reporterPhone: input.isAnonymous ? '' : normalizePhoneNumber(input.reporterPhone),
+      reporterEmail: input.isAnonymous ? '' : normalizeIdentifier(input.reporterEmail),
+      reporterAddress: input.isAnonymous ? '' : normalizeText(input.reporterAddress),
       preferredContact: input.preferredContact,
       incidentDate: input.incidentDate,
-      incidentLocation: input.incidentLocation,
+      incidentLocation: normalizeText(input.incidentLocation),
       province: input.province,
       district: input.district,
       subdistrict: input.subdistrict,
@@ -309,6 +515,12 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
         lastSubmittedTrackingNumber: trackingNumber,
       };
       persistAppData(extractPersisted(next));
+      try {
+        const g = (globalThis as { google?: { script?: { run?: { submitPublicComplaint?: (c: ComplaintRecord, h: ComplaintHistoryRecord, n: NotificationRecord[]) => void } } } }).google;
+        g?.script?.run?.submitPublicComplaint?.(newComplaint, newHistory, newNotifications);
+      } catch {
+        // Ignore outside Project A GAS
+      }
       return next;
     });
 
@@ -615,6 +827,12 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
         ratings: [newRating, ...prev.ratings],
       };
       persistAppData(extractPersisted(next));
+      try {
+        const g = (globalThis as { google?: { script?: { run?: { submitPublicRating?: (r: SatisfactionRatingRecord) => void } } } }).google;
+        g?.script?.run?.submitPublicRating?.(newRating);
+      } catch {
+        // Ignore outside Project A GAS
+      }
       return next;
     });
   },
@@ -672,14 +890,25 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
 
   saveDepartment: (dept, actor) => {
     const nowIso = new Date().toISOString();
+    const normalizedDept = {
+      ...dept,
+      code: normalizeCode(dept.code),
+      name: normalizeText(dept.name),
+      description: normalizeText(dept.description),
+      phone: normalizePhoneNumber(dept.phone),
+      email: normalizeIdentifier(dept.email),
+      headName: normalizeText(dept.headName),
+    };
     set((prev) => {
-      const isEdit = Boolean(dept.id);
-      const id = dept.id ?? `dept-${Date.now()}`;
+      const isEdit = Boolean(normalizedDept.id);
+      const id = normalizedDept.id ?? `dept-${Date.now()}`;
       const departments = isEdit
-        ? prev.departments.map((d) => (d.id === id ? { ...d, ...dept, updatedAt: nowIso } : d))
+        ? prev.departments.map((d) =>
+            d.id === id ? { ...d, ...normalizedDept, updatedAt: nowIso } : d
+          )
         : [
             ...prev.departments,
-            { ...dept, id, createdAt: nowIso, updatedAt: nowIso } as DepartmentRecord,
+            { ...normalizedDept, id, createdAt: nowIso, updatedAt: nowIso } as DepartmentRecord,
           ];
       const audit: AuditLogRecord = {
         id: `aud-${Date.now()}`,
@@ -736,15 +965,32 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
 
   saveUser: (user, actor) => {
     const nowIso = new Date().toISOString();
+    const normalizedUser = {
+      ...user,
+      username: normalizeIdentifier(user.username),
+      email: normalizeIdentifier(user.email),
+      phone: normalizePhoneNumber(user.phone),
+      fullName: normalizeText(user.fullName),
+      position: normalizeText(user.position),
+    };
     set((prev) => {
-      const isEdit = Boolean(user.id);
-      const id = user.id ?? `user-${Date.now()}`;
+      const isEdit = Boolean(normalizedUser.id);
+      const id = normalizedUser.id ?? `user-${Date.now()}`;
       const users = isEdit
-        ? prev.users.map((u) => (u.id === id ? { ...u, ...user, updatedAt: nowIso } : u))
+        ? prev.users.map((u) =>
+            u.id === id
+              ? {
+                  ...u,
+                  ...normalizedUser,
+                  password: normalizedUser.password ? normalizedUser.password : u.password,
+                  updatedAt: nowIso,
+                }
+              : u
+          )
         : [
             ...prev.users,
             {
-              ...user,
+              ...normalizedUser,
               id,
               createdAt: nowIso,
               updatedAt: nowIso,
@@ -900,6 +1146,47 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
         auditLogs: [audit, ...prev.auditLogs],
       };
       persistAppData(extractPersisted(next));
+      return next;
+    });
+  },
+
+  hydrateFromServer: (serverData) => {
+    if (serverData.storageSync) {
+      syncImageCacheWithServer(
+        serverData.storageSync.activeFileMap,
+        serverData.storageSync.deletedFileIds
+      );
+    }
+    set((prev) => {
+      const next: AppStoreState = {
+        ...prev,
+        serverRevision:
+          typeof serverData.revision === 'number' ? serverData.revision : prev.serverRevision,
+        serverFingerprint:
+          typeof serverData.fingerprint === 'string'
+            ? serverData.fingerprint
+            : prev.serverFingerprint,
+        users: mergeCollectionById('users', prev.users, serverData.users),
+        departments: mergeCollectionById('departments', prev.departments, serverData.departments),
+        categories: mergeCollectionById('categories', prev.categories, serverData.categories),
+        complaints: mergeCollectionById('complaints', prev.complaints, serverData.complaints),
+        histories: mergeCollectionById('histories', prev.histories, serverData.histories),
+        auditLogs: mergeCollectionById('auditLogs', prev.auditLogs, serverData.auditLogs),
+        notifications: mergeCollectionById('notifications', prev.notifications, serverData.notifications),
+        news: mergeCollectionById('news', prev.news, serverData.news),
+        faqs: mergeCollectionById('faqs', prev.faqs, serverData.faqs),
+        ratings: mergeCollectionById('ratings', prev.ratings, serverData.ratings),
+        settings: serverData.settings !== undefined
+          ? (serverData.settings ?? getEmptyGasSettings())
+          : prev.settings,
+      };
+      if (!isGasEnvironment()) {
+        try {
+          writeStorageItem(STORAGE_KEYS.APP_STATE, JSON.stringify(extractPersisted(next)), true);
+        } catch {
+          // Ignore storage errors
+        }
+      }
       return next;
     });
   },

@@ -1,12 +1,12 @@
 import { useMemo, useState } from 'react';
 import ui from '../../constants/ui.json';
+import { getLogoDataUri } from '../../utils/logo';
 import { useAppStore } from '../../stores/app.store';
 import { useAuthStore } from '../../stores/auth.store';
 import { useUiStore } from '../../stores/ui.store';
 import type { ComplaintRecord, ComplaintStatus } from '../../types/common.types';
 import { formatThaiDate, formatThaiDateTime, getDiffDays, isOverdue } from '../../utils/date';
 import { exportToExcel, exportToPdfPrint, type ExportColumn } from '../../utils/export';
-import { getLogoSrc } from '../../utils/logo';
 import { AppIcon } from '../../components/common/AppIcon';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { DataTable, type TableColumn } from '../../components/tables/DataTable';
@@ -60,6 +60,13 @@ export default function ReportsPage() {
       accessor: (r) => r.title,
     },
     {
+      header: ui.submitPage.fields.reporterName,
+      accessor: (r) =>
+        maskPii || r.isAnonymous
+          ? ui.managementPages.reports.maskedReporterValue
+          : r.reporterName || ui.common.labels.anonymousLabel,
+    },
+    {
       header: ui.complaintsPage.columns.category,
       accessor: (r) => categories.find((c) => c.id === r.categoryId)?.name ?? ui.common.labels.none,
     },
@@ -83,42 +90,76 @@ export default function ReportsPage() {
     },
   ];
 
+  const [isExportingExcel, setIsExportingExcel] = useState(false);
+  const [isExportingPdf, setIsExportingPdf] = useState(false);
+  const [maskPii, setMaskPii] = useState(true);
+
   const handleExcelExport = async () => {
+    if (isExportingExcel) return;
     if (filtered.length === 0) {
       addToast(ui.managementPages.reports.noDataToExport, 'warning');
       return;
     }
-    const dateStamp = new Date().toISOString().slice(0, 10);
-    await exportToExcel(
-      filtered,
-      exportColumns,
-      `complaint-report-${reportType}-${dateStamp}`,
-      ui.managementPages.reports.reportTypes[reportType]
-    );
-    addToast(ui.managementPages.reports.exportSuccess, 'success');
+    const totalCount = filtered.length;
+    const completedCount = filtered.filter((r) => r.status === 'completed' || r.status === 'closed').length;
+    const activeCount = filtered.filter((r) => r.status !== 'completed' && r.status !== 'closed' && r.status !== 'rejected').length;
+    const summaryMetrics = [
+      { label: ui.managementPages.reports.printMeta.totalRecordsLabel, value: `${totalCount} ${ui.common.labels.items}` },
+      { label: ui.statuses.in_progress.label, value: `${activeCount} ${ui.common.labels.items}` },
+      { label: ui.statuses.completed.label, value: `${completedCount} ${ui.common.labels.items}` },
+    ];
+    setIsExportingExcel(true);
+    try {
+      const dateStamp = new Date().toISOString().slice(0, 10);
+      await exportToExcel(
+        filtered,
+        exportColumns,
+        `complaint-report-${reportType}-${dateStamp}`,
+        ui.managementPages.reports.reportTypes[reportType],
+        summaryMetrics
+      );
+      addToast(ui.managementPages.reports.exportSuccess, 'success');
+    } finally {
+      setIsExportingExcel(false);
+    }
   };
 
   const handlePdfExport = () => {
+    if (isExportingPdf) return;
     if (filtered.length === 0) {
       addToast(ui.managementPages.reports.noDataToExport, 'warning');
       return;
     }
-    exportToPdfPrint(filtered, exportColumns, {
-      title: ui.managementPages.reports.reportTypes[reportType],
-      systemName: ui.system.name,
-      systemOwner: settings.systemOwner,
-      logoUrl: getLogoSrc(),
-      printedAtLabel: ui.managementPages.reports.printMeta.printedAtLabel,
-      printedAtValue: formatThaiDateTime(new Date().toISOString()),
-      printedByLabel: ui.managementPages.reports.printMeta.printedByLabel,
-      printedByValue: currentUser?.fullName ?? ui.common.labels.none,
-      totalRecordsLabel: ui.managementPages.reports.printMeta.totalRecordsLabel,
-      totalRecordsValue: `${filtered.length} ${ui.common.labels.items}`,
-      reporterTitle: ui.managementPages.reports.printMeta.reporterTitle,
-      approverTitle: ui.managementPages.reports.printMeta.approverTitle,
-      dateLineLabel: ui.managementPages.reports.printMeta.dateLineLabel,
-      onPopupBlocked: () => addToast(ui.managementPages.reports.popupBlocked, 'error'),
-    });
+    const totalCount = filtered.length;
+    const completedCount = filtered.filter((r) => r.status === 'completed' || r.status === 'closed').length;
+    const activeCount = filtered.filter((r) => r.status !== 'completed' && r.status !== 'closed' && r.status !== 'rejected').length;
+    const summaryMetrics = [
+      { label: ui.managementPages.reports.printMeta.totalRecordsLabel, value: `${totalCount} ${ui.common.labels.items}` },
+      { label: ui.statuses.in_progress.label, value: `${activeCount} ${ui.common.labels.items}` },
+      { label: ui.statuses.completed.label, value: `${completedCount} ${ui.common.labels.items}` },
+    ];
+    setIsExportingPdf(true);
+    try {
+      exportToPdfPrint(filtered, exportColumns, {
+        title: ui.managementPages.reports.reportTypes[reportType],
+        systemName: ui.system.name,
+        systemOwner: settings.systemOwner,
+        logoUrl: getLogoDataUri(),
+        printedAtLabel: ui.managementPages.reports.printMeta.printedAtLabel,
+        printedAtValue: formatThaiDateTime(new Date().toISOString()),
+        printedByLabel: ui.managementPages.reports.printMeta.printedByLabel,
+        printedByValue: currentUser?.fullName ?? ui.common.labels.none,
+        totalRecordsLabel: ui.managementPages.reports.printMeta.totalRecordsLabel,
+        totalRecordsValue: `${filtered.length} ${ui.common.labels.items}`,
+        reporterTitle: ui.managementPages.reports.printMeta.reporterTitle,
+        approverTitle: ui.managementPages.reports.printMeta.approverTitle,
+        dateLineLabel: ui.managementPages.reports.printMeta.dateLineLabel,
+        summaryMetrics,
+        onPopupBlocked: () => addToast(ui.managementPages.reports.popupBlocked, 'error'),
+      });
+    } finally {
+      setIsExportingPdf(false);
+    }
   };
 
   const tableColumns: TableColumn<ComplaintRecord>[] = [
@@ -267,6 +308,15 @@ export default function ReportsPage() {
 
         <div className="mt-4 flex flex-col gap-3 border-t border-slate-100 pt-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
           <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+            <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-700 me-2">
+              <input
+                type="checkbox"
+                checked={maskPii}
+                onChange={(e) => setMaskPii(e.target.checked)}
+                className="h-4 w-4 rounded border-slate-300 text-blue-700"
+              />
+              <span>{ui.managementPages.reports.maskPiiLabel}</span>
+            </label>
             <span className="text-xs text-slate-500">{ui.complaintsPage.filters.dateFrom}</span>
             <input
               type="date"
@@ -305,19 +355,29 @@ export default function ReportsPage() {
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
+              disabled={isExportingExcel}
+              aria-busy={isExportingExcel}
               onClick={handleExcelExport}
-              className="inline-flex items-center gap-2 rounded-lg bg-emerald-700 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-800"
+              className="inline-flex items-center gap-2 rounded-lg bg-emerald-700 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-70"
             >
-              <AppIcon name="fileSpreadsheet" className="h-4 w-4" />
-              <span>{ui.common.actions.exportExcel}</span>
+              <AppIcon
+                name={isExportingExcel ? 'refresh' : 'fileSpreadsheet'}
+                className={`h-4 w-4 ${isExportingExcel ? 'animate-spin' : ''}`}
+              />
+              <span>{isExportingExcel ? ui.loading.exporting : ui.common.actions.exportExcel}</span>
             </button>
             <button
               type="button"
+              disabled={isExportingPdf}
+              aria-busy={isExportingPdf}
               onClick={handlePdfExport}
-              className="inline-flex items-center gap-2 rounded-lg bg-slate-800 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-900"
+              className="inline-flex items-center gap-2 rounded-lg bg-slate-800 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-900 disabled:cursor-not-allowed disabled:opacity-70"
             >
-              <AppIcon name="printer" className="h-4 w-4" />
-              <span>{ui.common.actions.exportPdf}</span>
+              <AppIcon
+                name={isExportingPdf ? 'refresh' : 'printer'}
+                className={`h-4 w-4 ${isExportingPdf ? 'animate-spin' : ''}`}
+              />
+              <span>{isExportingPdf ? ui.loading.exporting : ui.common.actions.exportPdf}</span>
             </button>
           </div>
         </div>

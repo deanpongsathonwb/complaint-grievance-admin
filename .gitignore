@@ -2,12 +2,15 @@
 node_modules
 dist
 dist-ssr
-*.tsbuildinfo
+dist-gas*
 *.local
+*.tsbuildinfo
 
-# Environment & credentials
-.env*
+# Secrets & local credentials
 .clasprc.json
+**/.clasprc.json
+.env
+.env.*
 
 # Editor & OS files
 .vscode/*

@@ -2,9 +2,10 @@ import { useRef, useState } from 'react';
 import { Link, NavLink, Outlet } from 'react-router-dom';
 import { ROUTES } from '../../constants/routes';
 import ui from '../../constants/ui.json';
+import { getLogoDataUri } from '../../utils/logo';
+import { isGasEnvironment } from '../../utils/runtimeEnv';
 import { useScrollToTopOnNavigate } from '../../hooks/useScrollToTopOnNavigate';
 import { useAppStore } from '../../stores/app.store';
-import { getLogoSrc } from '../../utils/logo';
 import { segmentThaiText } from '../../utils/textWrap';
 import { AppIcon } from '../common/AppIcon';
 
@@ -22,7 +23,6 @@ export function PublicLayout() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const mainRef = useRef<HTMLElement>(null);
   const settings = useAppStore((s) => s.settings);
-  const isIsolatedPublic = import.meta.env.VITE_APP_SURFACE === 'public';
   useScrollToTopOnNavigate(mainRef);
 
   return (
@@ -38,7 +38,7 @@ export function PublicLayout() {
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-3 sm:px-6 lg:px-8">
           <Link to={ROUTES.PUBLIC.HOME} className="flex min-w-0 items-center gap-3">
             <img
-              src={getLogoSrc()}
+              src={getLogoDataUri()}
               alt={ui.system.logoAlt}
               className="h-10 w-10 shrink-0 rounded-lg"
             />
@@ -72,7 +72,7 @@ export function PublicLayout() {
           </nav>
 
           <div className="flex items-center gap-2">
-            {!isIsolatedPublic && (
+            {!isGasEnvironment() && (
               <Link
                 to={ROUTES.ADMIN.LOGIN}
                 className="hidden items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 whitespace-nowrap hover:bg-slate-50 sm:inline-flex"
@@ -112,7 +112,7 @@ export function PublicLayout() {
                   {item.label}
                 </NavLink>
               ))}
-              {!isIsolatedPublic && (
+              {!isGasEnvironment() && (
                 <Link
                   to={ROUTES.ADMIN.LOGIN}
                   onClick={() => setMobileOpen(false)}
@@ -136,7 +136,7 @@ export function PublicLayout() {
           <div className="grid gap-8 md:grid-cols-3">
             <div className="flex items-start gap-3">
               <img
-                src={getLogoSrc()}
+                src={getLogoDataUri()}
                 alt={ui.system.logoAlt}
                 className="h-10 w-10 shrink-0 rounded-lg"
               />
@@ -179,7 +179,7 @@ export function PublicLayout() {
                 <Link to={ROUTES.PUBLIC.FAQ} className="text-slate-300 hover:text-white">
                   {ui.publicNav.faq}
                 </Link>
-                {!isIsolatedPublic && (
+                {!isGasEnvironment() && (
                   <Link to={ROUTES.ADMIN.LOGIN} className="text-slate-300 hover:text-white">
                     {ui.system.staffLoginLabel}
                   </Link>

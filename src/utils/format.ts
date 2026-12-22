@@ -8,6 +8,22 @@ export function formatFileSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} ${ui.common.labels.mbUnit}`;
 }
 
+export function normalizeIdentifier(value: string): string {
+  return String(value ?? '').trim().toLowerCase();
+}
+
+export function normalizeCode(value: string): string {
+  return String(value ?? '').trim().toUpperCase();
+}
+
+export function normalizePhoneNumber(value: string): string {
+  return String(value ?? '').replace(/[\s-]/g, '');
+}
+
+export function normalizeText(value: string): string {
+  return String(value ?? '').trim();
+}
+
 export function formatPhoneDisplay(phone: string): string {
   const digits = phone.replace(/\D/g, '');
   if (digits.length === 10) {

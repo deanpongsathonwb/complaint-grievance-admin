@@ -1,24 +1,27 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ROUTES } from '../../constants/routes';
 import ui from '../../constants/ui.json';
 import { useAppStore } from '../../stores/app.store';
 import { useAuthStore } from '../../stores/auth.store';
 import { useUiStore } from '../../stores/ui.store';
-import type { ComplaintStatus } from '../../types/common.types';
+import type { AttachmentItem, ComplaintStatus } from '../../types/common.types';
 import { formatThaiDate, formatThaiDateTime } from '../../utils/date';
 import { formatFileSize, formatPhoneDisplay } from '../../utils/format';
-import { resolveImageById } from '../../utils/images';
+import { fetchProtectedFileDataUrl, resolveImageById } from '../../utils/images';
 import { AppIcon } from '../../components/common/AppIcon';
 import { PriorityBadge } from '../../components/common/PriorityBadge';
 import { ProgressTimeline } from '../../components/common/ProgressTimeline';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { Modal } from '../../components/dialogs/Modal';
+import { ConfirmDialog } from '../../components/dialogs/ConfirmDialog';
 import { EmptyState } from '../../components/feedback/EmptyState';
+import { isGasEnvironment } from '../../utils/runtimeEnv';
 
 export default function AdminComplaintDetailPage() {
   const { id } = useParams<{ id: string }>();
   const currentUser = useAuthStore((s) => s.currentUser);
+  const sessionId = useAuthStore((s) => s.sessionId);
   const complaints = useAppStore((s) => s.complaints);
   const categories = useAppStore((s) => s.categories);
   const departments = useAppStore((s) => s.departments);
@@ -28,6 +31,7 @@ export default function AdminComplaintDetailPage() {
   const changeComplaintStatus = useAppStore((s) => s.changeComplaintStatus);
   const assignComplaint = useAppStore((s) => s.assignComplaint);
   const addProgressUpdate = useAppStore((s) => s.addProgressUpdate);
+  const hydrateFromServer = useAppStore((s) => s.hydrateFromServer);
   const addToast = useUiStore((s) => s.addToast);
 
   const complaint = complaints.find((c) => c.id === id);
@@ -58,6 +62,56 @@ export default function AdminComplaintDetailPage() {
   const [progNextStep, setProgNextStep] = useState('');
   const [progNextDate, setProgNextDate] = useState('');
   const [progVisible, setProgVisible] = useState(true);
+  const [previewAttachment, setPreviewAttachment] = useState<AttachmentItem | null>(null);
+  const [anonymizeConfirmOpen, setAnonymizeConfirmOpen] = useState(false);
+  const [isAnonymizing, setIsAnonymizing] = useState(false);
+  const [attachmentPreviews, setAttachmentPreviews] = useState<
+    Record<string, { status: 'loading' | 'ready' | 'error'; url?: string; mimeType?: string }>
+  >({});
+
+  useEffect(() => {
+    if (!complaint?.attachments?.length) return;
+    let active = true;
+
+    complaint.attachments.forEach((att) => {
+      const immediate = resolveImageById(att.url);
+      if (immediate?.url) {
+        setAttachmentPreviews((prev) => ({
+          ...prev,
+          [att.id]: { status: 'ready', url: immediate.url, mimeType: att.mimeType },
+        }));
+        return;
+      }
+
+      setAttachmentPreviews((prev) => {
+        if (prev[att.id]?.status === 'ready') return prev;
+        return { ...prev, [att.id]: { status: 'loading', mimeType: att.mimeType } };
+      });
+
+      void fetchProtectedFileDataUrl(att.url, sessionId).then((res) => {
+        if (!active) return;
+        if (res.ok && res.dataUrl) {
+          setAttachmentPreviews((prev) => ({
+            ...prev,
+            [att.id]: {
+              status: 'ready',
+              url: res.dataUrl,
+              mimeType: res.mimeType || att.mimeType,
+            },
+          }));
+        } else {
+          setAttachmentPreviews((prev) => ({
+            ...prev,
+            [att.id]: { status: 'error', mimeType: att.mimeType },
+          }));
+        }
+      });
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [complaint?.id, complaint?.attachments, sessionId]);
 
   if (!complaint || !currentUser) {
     return (
@@ -279,31 +333,74 @@ export default function AdminComplaintDetailPage() {
           {/* Attachments */}
           {complaint.attachments.length > 0 && (
             <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-xs">
-              <h3 className="text-base font-bold text-slate-900">
-                {ui.complaintDetailPage.attachmentsSection}
-              </h3>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-base font-bold text-slate-900">
+                  {ui.complaintDetailPage.attachmentsSection}
+                </h3>
+                <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-medium text-slate-600">
+                  <AppIcon name="shield" className="h-3 w-3 text-blue-700" />
+                  {ui.complaintDetailPage.attachmentViewer.protectedBadge}
+                </span>
+              </div>
               <div className="mt-4 grid gap-4 sm:grid-cols-2">
                 {complaint.attachments.map((att) => {
-                  const resolved = resolveImageById(att.url);
+                  const preview = attachmentPreviews[att.id];
+                  const resolved = preview?.url ? { url: preview.url, alt: att.name } : resolveImageById(att.url);
+                  const isImage = (preview?.mimeType || att.mimeType || '').startsWith('image/');
+                  const isLoading = preview?.status === 'loading';
+                  const isError = preview?.status === 'error';
+
                   return (
-                    <div
+                    <button
                       key={att.id}
-                      className="overflow-hidden rounded-xl border border-slate-200 bg-slate-50"
+                      type="button"
+                      onClick={() => setPreviewAttachment(att)}
+                      aria-label={`${ui.complaintDetailPage.attachmentViewer.viewFile}: ${att.name}`}
+                      className="group flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-slate-50 text-start transition hover:border-blue-400 hover:bg-blue-50/40 focus-visible:outline-2 focus-visible:outline-blue-600"
                     >
-                      {resolved && (
-                        <img
-                          src={resolved.url}
-                          alt={resolved.alt || att.name}
-                          className="h-40 w-full object-cover"
-                        />
-                      )}
-                      <div className="p-3">
-                        <p className="truncate text-xs font-semibold text-slate-900">{att.name}</p>
-                        <p className="text-[11px] text-slate-500">
-                          {formatFileSize(att.sizeBytes)}
-                        </p>
+                      <div className="relative flex h-40 w-full items-center justify-center overflow-hidden bg-slate-100">
+                        {isLoading ? (
+                          <div className="flex flex-col items-center gap-2 text-slate-500">
+                            <span className="h-6 w-6 animate-spin rounded-full border-2 border-slate-300 border-t-blue-700" />
+                            <span className="text-[11px]">
+                              {ui.complaintDetailPage.attachmentViewer.loadingPreview}
+                            </span>
+                          </div>
+                        ) : isImage && resolved ? (
+                          <img
+                            src={resolved.url}
+                            alt={resolved.alt || att.name}
+                            className="h-full w-full object-cover transition duration-200 group-hover:scale-[1.02]"
+                          />
+                        ) : isError ? (
+                          <div className="flex flex-col items-center gap-1.5 px-3 text-center text-slate-400">
+                            <AppIcon name="alertTriangle" className="h-7 w-7 text-amber-500" />
+                            <span className="text-[11px] text-slate-500">
+                              {ui.complaintDetailPage.attachmentViewer.previewLoadError}
+                            </span>
+                          </div>
+                        ) : (
+                          <div className="flex flex-col items-center gap-1.5 text-slate-500">
+                            <AppIcon name="fileText" className="h-8 w-8 text-blue-700" />
+                            <span className="rounded bg-white px-2 py-0.5 text-[10px] font-semibold uppercase text-slate-600 shadow-2xs">
+                              {(att.mimeType || 'FILE').split('/').pop()}
+                            </span>
+                          </div>
+                        )}
                       </div>
-                    </div>
+                      <div className="flex w-full items-center justify-between gap-2 p-3">
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-xs font-semibold text-slate-900">{att.name}</p>
+                          <p className="text-[11px] text-slate-500">
+                            {formatFileSize(att.sizeBytes)}
+                          </p>
+                        </div>
+                        <span className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-blue-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-blue-800 shadow-2xs transition group-hover:bg-blue-800 group-hover:text-white">
+                          <AppIcon name="eye" className="h-3.5 w-3.5" />
+                          {ui.complaintDetailPage.attachmentViewer.viewFile}
+                        </span>
+                      </div>
+                    </button>
                   );
                 })}
               </div>
@@ -369,6 +466,18 @@ export default function AdminComplaintDetailPage() {
                 </dd>
               </div>
             </dl>
+            {!complaint.isAnonymous &&
+              (currentUser.role === 'admin' || currentUser.role === 'complaint_officer') &&
+              isGasEnvironment() && (
+                <button
+                  type="button"
+                  onClick={() => setAnonymizeConfirmOpen(true)}
+                  className="mt-4 inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700 transition hover:bg-rose-100"
+                >
+                  <AppIcon name="shield" className="h-3.5 w-3.5" />
+                  <span>{ui.complaintDetailPage.anonymizeButton}</span>
+                </button>
+              )}
           </div>
 
           <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
@@ -662,6 +771,149 @@ export default function AdminComplaintDetailPage() {
               </button>
             </div>
       </Modal>
+
+      {/* Attachment Preview / Lightbox Modal */}
+      <Modal
+        isOpen={Boolean(previewAttachment)}
+        maxWidthClass="max-w-3xl"
+        onClose={() => setPreviewAttachment(null)}
+      >
+        {previewAttachment && (() => {
+          const preview = attachmentPreviews[previewAttachment.id];
+          const resolved = preview?.url
+            ? { url: preview.url, alt: previewAttachment.name }
+            : resolveImageById(previewAttachment.url);
+          const effectiveMime = preview?.mimeType || previewAttachment.mimeType || '';
+          const isImage = effectiveMime.startsWith('image/');
+          const isLoading = preview?.status === 'loading';
+          const isError = preview?.status === 'error';
+
+          return (
+            <div className="space-y-4">
+              <div className="flex items-start justify-between gap-3 border-b border-slate-200 pb-3">
+                <div className="min-w-0">
+                  <h3 className="truncate text-base font-bold text-slate-900">
+                    {ui.complaintDetailPage.attachmentViewer.previewModalTitle}
+                  </h3>
+                  <p className="truncate text-xs text-slate-500">
+                    {previewAttachment.name} ({formatFileSize(previewAttachment.sizeBytes)})
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPreviewAttachment(null)}
+                  aria-label={ui.common.actions.close}
+                  className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+                >
+                  <AppIcon name="x" className="h-5 w-5" />
+                </button>
+              </div>
+
+              <div className="flex min-h-[260px] items-center justify-center rounded-xl border border-slate-200 bg-slate-50 p-4">
+                {isLoading ? (
+                  <div className="flex flex-col items-center gap-3 text-slate-500" role="status">
+                    <span className="h-8 w-8 animate-spin rounded-full border-2 border-slate-300 border-t-blue-700" />
+                    <span className="text-sm">
+                      {ui.complaintDetailPage.attachmentViewer.loadingPreview}
+                    </span>
+                  </div>
+                ) : isError && !resolved ? (
+                  <div className="flex flex-col items-center gap-2 text-center text-slate-500">
+                    <AppIcon name="alertTriangle" className="h-10 w-10 text-amber-500" />
+                    <p className="text-sm font-medium text-slate-700">
+                      {ui.complaintDetailPage.attachmentViewer.previewLoadError}
+                    </p>
+                  </div>
+                ) : isImage && resolved ? (
+                  <img
+                    src={resolved.url}
+                    alt={resolved.alt || previewAttachment.name}
+                    className="max-h-[65vh] w-auto rounded-lg object-contain shadow-xs"
+                  />
+                ) : (
+                  <div className="flex flex-col items-center gap-3 px-4 text-center text-slate-600">
+                    <AppIcon name="fileText" className="h-12 w-12 text-blue-700" />
+                    <p className="text-sm">
+                      {ui.complaintDetailPage.attachmentViewer.nonImageFallback}
+                    </p>
+                  </div>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-end gap-3 border-t border-slate-200 pt-3">
+                {resolved?.url && (
+                  <a
+                    href={resolved.url}
+                    download={previewAttachment.name}
+                    className="inline-flex items-center gap-2 rounded-lg bg-blue-800 px-4 py-2 text-sm font-semibold text-white transition hover:bg-blue-900"
+                  >
+                    <AppIcon name="download" className="h-4 w-4" />
+                    {ui.complaintDetailPage.attachmentViewer.downloadFile}
+                  </a>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setPreviewAttachment(null)}
+                  className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                >
+                  {ui.common.actions.close}
+                </button>
+              </div>
+            </div>
+          );
+        })()}
+      </Modal>
+
+      <ConfirmDialog
+        isOpen={anonymizeConfirmOpen}
+        variant="danger"
+        title={ui.complaintDetailPage.anonymizeConfirmTitle}
+        message={ui.complaintDetailPage.anonymizeConfirmMessage}
+        isLoading={isAnonymizing}
+        onConfirm={async () => {
+          if (isAnonymizing) return;
+          setIsAnonymizing(true);
+          try {
+            const g = (
+              globalThis as {
+                google?: {
+                  script?: {
+                    run?: {
+                      withSuccessHandler: (
+                        cb: (res: { ok?: boolean; latestData?: Record<string, unknown> } | null) => void
+                      ) => {
+                        withFailureHandler: (cb: () => void) => {
+                          anonymizeComplaintPII?: (sid: string, cid: string) => void;
+                        };
+                      };
+                    };
+                  };
+                };
+              }
+            ).google;
+            const res = await new Promise<{ ok?: boolean; latestData?: Record<string, unknown> } | null>(
+              (resolve) => {
+                g?.script?.run
+                  ?.withSuccessHandler(resolve)
+                  .withFailureHandler(() => resolve(null))
+                  .anonymizeComplaintPII?.(sessionId || '', complaint.id);
+              }
+            );
+            if (res?.ok) {
+              if (res.latestData) hydrateFromServer(res.latestData);
+              addToast(ui.complaintDetailPage.anonymizeSuccess, 'success');
+              setAnonymizeConfirmOpen(false);
+            } else {
+              addToast(ui.common.labels.errorDescription, 'error');
+            }
+          } finally {
+            setIsAnonymizing(false);
+          }
+        }}
+        onCancel={() => {
+          if (!isAnonymizing) setAnonymizeConfirmOpen(false);
+        }}
+      />
     </div>
   );
 }

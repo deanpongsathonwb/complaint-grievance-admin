@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { ROUTES } from '../../constants/routes';
 import ui from '../../constants/ui.json';
 import { useAppStore } from '../../stores/app.store';
 import { useAuthStore } from '../../stores/auth.store';
@@ -142,7 +143,7 @@ export default function NotificationsPage() {
                 type="button"
                 onClick={() => {
                   if (!n.isRead) markNotificationRead(n.id);
-                  navigate(`/admin/complaints/${n.complaintId}`);
+                  navigate(n.complaintId ? `/admin/complaints/${n.complaintId}` : ROUTES.ADMIN.USERS);
                 }}
                 className="min-w-0 flex-1 text-left"
               >

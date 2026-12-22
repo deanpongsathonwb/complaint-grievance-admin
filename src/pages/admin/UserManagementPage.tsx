@@ -4,12 +4,16 @@ import { useAppStore } from '../../stores/app.store';
 import { useAuthStore } from '../../stores/auth.store';
 import { useUiStore } from '../../stores/ui.store';
 import type { UserRecord, UserRole, UserStatus } from '../../types/common.types';
+import { normalizeIdentifier, normalizePhoneNumber, normalizeText } from '../../utils/format';
+import { validatePasswordStrength } from '../../utils/passwordPolicy';
+import { isGasEnvironment } from '../../utils/runtimeEnv';
 import { AppIcon } from '../../components/common/AppIcon';
 import { Modal } from '../../components/dialogs/Modal';
 import { DataTable, type TableColumn } from '../../components/tables/DataTable';
 
 export default function UserManagementPage() {
   const currentUser = useAuthStore((s) => s.currentUser);
+  const sessionId = useAuthStore((s) => s.sessionId);
   const users = useAppStore((s) => s.users);
   const departments = useAppStore((s) => s.departments);
   const saveUser = useAppStore((s) => s.saveUser);
@@ -17,12 +21,14 @@ export default function UserManagementPage() {
 
   const [page, setPage] = useState(1);
   const [modalOpen, setModalOpen] = useState(false);
+  const [linkModal, setLinkModal] = useState<{ url: string; emailSent: boolean } | null>(null);
+  const [issuingUserId, setIssuingUserId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | undefined>(undefined);
   const [username, setUsername] = useState('');
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
-  const [password, setPassword] = useState('123456');
+  const [password, setPassword] = useState('');
   const [role, setRole] = useState<UserRole>('assigned_officer');
   const [departmentId, setDepartmentId] = useState('');
   const [position, setPosition] = useState('');
@@ -34,7 +40,7 @@ export default function UserManagementPage() {
     setFullName('');
     setEmail('');
     setPhone('');
-    setPassword('123456');
+    setPassword('');
     setRole('assigned_officer');
     setDepartmentId(departments[0]?.id ?? '');
     setPosition('');
@@ -43,12 +49,16 @@ export default function UserManagementPage() {
   };
 
   const openEdit = (u: UserRecord) => {
+    if (u.isPrimaryAccount && !currentUser?.isPrimaryAccount) {
+      addToast(ui.accountSecurity.primaryProtectedError, 'error');
+      return;
+    }
     setEditingId(u.id);
     setUsername(u.username);
     setFullName(u.fullName);
     setEmail(u.email);
     setPhone(u.phone);
-    setPassword(u.password);
+    setPassword('');
     setRole(u.role);
     setDepartmentId(u.departmentId ?? '');
     setPosition(u.position);
@@ -58,20 +68,47 @@ export default function UserManagementPage() {
 
   const handleSave = () => {
     if (!currentUser || !username.trim() || !fullName.trim()) return;
+    const normUser = username.trim().toLowerCase();
+    const normEmail = email.trim().toLowerCase();
+    const duplicate = users.find(
+      (u) =>
+        u.id !== editingId &&
+        (String(u.username ?? '').trim().toLowerCase() === normUser ||
+          (normEmail !== '' && String(u.email ?? '').trim().toLowerCase() === normEmail))
+    );
+    if (duplicate) {
+      addToast(ui.accountSecurity.duplicateAccountError, 'error');
+      return;
+    }
+    if (!editingId && !validatePasswordStrength(password).valid) {
+      addToast(ui.accountSetup.policyTitle, 'error');
+      return;
+    }
+    if (editingId && password && !validatePasswordStrength(password).valid) {
+      addToast(ui.accountSetup.policyTitle, 'error');
+      return;
+    }
+    const existingTarget = editingId ? users.find((u) => u.id === editingId) : undefined;
+    if (existingTarget?.isPrimaryAccount && !currentUser.isPrimaryAccount) {
+      addToast(ui.accountSecurity.primaryProtectedError, 'error');
+      return;
+    }
+
     saveUser(
       {
         id: editingId,
-        username: username.trim(),
-        fullName: fullName.trim(),
-        email: email.trim(),
-        phone: phone.trim(),
-        password: password || '123456',
+        username: normalizeIdentifier(username),
+        fullName: normalizeText(fullName),
+        email: normalizeIdentifier(email),
+        phone: normalizePhoneNumber(phone),
+        password: password,
         mustChangePassword: false,
+        isPrimaryAccount: existingTarget?.isPrimaryAccount,
         role,
         departmentId: departmentId || null,
-        position: position.trim(),
+        position: normalizeText(position),
         status,
-        avatarId: 'avatar-01',
+        avatarId: existingTarget?.avatarId || 'avatar-01',
       },
       { id: currentUser.id, fullName: currentUser.fullName, role: currentUser.role }
     );
@@ -137,16 +174,44 @@ export default function UserManagementPage() {
     {
       key: 'actions',
       header: ui.complaintsPage.columns.actions,
-      widthClass: 'w-[95px]',
+      widthClass: 'w-[210px]',
       render: (row) => (
-        <button
-          type="button"
-          onClick={() => openEdit(row)}
-          className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-medium text-slate-700 whitespace-nowrap hover:bg-slate-50"
-        >
-          <AppIcon name="edit" className="h-3.5 w-3.5" />
-          <span>{ui.common.actions.edit}</span>
-        </button>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => openEdit(row)}
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-medium text-slate-700 whitespace-nowrap hover:bg-slate-50"
+          >
+            <AppIcon name="edit" className="h-3.5 w-3.5" />
+            <span>{ui.common.actions.edit}</span>
+          </button>
+          {isGasEnvironment() && !row.isPrimaryAccount && (
+            <button
+              type="button"
+              disabled={issuingUserId === row.id}
+              onClick={async () => {
+                setIssuingUserId(row.id);
+                try {
+                  const g = (globalThis as { google?: { script?: { run?: { withSuccessHandler: (cb: (r: { ok?: boolean; emailSent?: boolean; fallbackUrl?: string } | null) => void) => { withFailureHandler: (cb: () => void) => { issueAccountActivationToken?: (s: string, uid: string) => void } } } } } }).google;
+                  const res = await new Promise<{ ok?: boolean; emailSent?: boolean; fallbackUrl?: string } | null>((resolve) => {
+                    g?.script?.run?.withSuccessHandler(resolve).withFailureHandler(() => resolve(null)).issueAccountActivationToken?.(sessionId || '', row.id);
+                  });
+                  if (res?.ok && res.fallbackUrl) {
+                    setLinkModal({ url: res.fallbackUrl, emailSent: Boolean(res.emailSent) });
+                  } else {
+                    addToast(ui.common.labels.errorDescription, 'error');
+                  }
+                } finally {
+                  setIssuingUserId(null);
+                }
+              }}
+              className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-xs font-medium text-blue-800 whitespace-nowrap hover:bg-blue-100 disabled:opacity-60"
+            >
+              <AppIcon name={issuingUserId === row.id ? 'refresh' : 'mail'} className={`h-3.5 w-3.5 ${issuingUserId === row.id ? 'animate-spin' : ''}`} />
+              <span>{ui.authDelivery.issueLinkButton}</span>
+            </button>
+          )}
+        </div>
       ),
     },
   ];
@@ -197,12 +262,12 @@ export default function UserManagementPage() {
                   {ui.managementPages.users.passwordLabel}
                 </label>
                 <input
-                  type="text"
-                  autoComplete="off"
-                  spellCheck={false}
+                  type="password"
+                  autoComplete="new-password"
+                  placeholder={editingId ? ui.accountSecurity.passwordOptionalHint : ''}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  className="masked-password-input mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
                 />
               </div>
               <div className="sm:col-span-2">
@@ -315,6 +380,39 @@ export default function UserManagementPage() {
                 {ui.common.actions.save}
               </button>
             </div>
+      </Modal>
+
+      <Modal
+        isOpen={Boolean(linkModal)}
+        maxWidthClass="max-w-lg"
+        onClose={() => setLinkModal(null)}
+      >
+        <h3 className="text-base font-bold text-slate-900">{ui.authDelivery.issueLinkModalTitle}</h3>
+        <p className="mt-1.5 text-xs leading-relaxed text-slate-600">
+          {linkModal?.emailSent
+            ? ui.authDelivery.issueLinkEmailSentDesc
+            : ui.authDelivery.issueLinkFallbackDesc}
+        </p>
+        <div className="mt-3 flex items-center gap-2">
+          <input
+            type="text"
+            readOnly
+            value={linkModal?.url || ''}
+            className="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 font-mono text-xs text-slate-800"
+          />
+          <button
+            type="button"
+            onClick={() => {
+              if (linkModal?.url) {
+                navigator.clipboard?.writeText(linkModal.url);
+                addToast(ui.authDelivery.copiedToast, 'success');
+              }
+            }}
+            className="shrink-0 rounded-lg bg-blue-800 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-900"
+          >
+            {ui.authDelivery.copyLinkButton}
+          </button>
+        </div>
       </Modal>
     </div>
   );

@@ -33,6 +33,7 @@ export interface UserRecord {
   email: string;
   password: string;
   mustChangePassword: boolean;
+  isPrimaryAccount?: boolean;
   fullName: string;
   phone: string;
   role: UserRole;
@@ -199,6 +200,7 @@ export interface SystemSettings {
   allowedFileTypes: string[];
   enableEmailNotification: boolean;
   enableSmsNotification: boolean;
+  enableLineNotification?: boolean;
   privacyPolicyText: string;
   submissionGuidelines: string;
 }

@@ -3,6 +3,7 @@ import { matchPath, NavLink, Outlet, useLocation, useNavigate } from 'react-rout
 import type { IconName } from '../../constants/icons';
 import { ROUTES } from '../../constants/routes';
 import ui from '../../constants/ui.json';
+import { getLogoDataUri } from '../../utils/logo';
 import { useAppStore } from '../../stores/app.store';
 import { useAuthStore } from '../../stores/auth.store';
 import { useUiStore } from '../../stores/ui.store';
@@ -11,7 +12,6 @@ import { useScrollLock } from '../../hooks/useScrollLock';
 import { useScrollToTopOnNavigate } from '../../hooks/useScrollToTopOnNavigate';
 import { formatThaiDateTime } from '../../utils/date';
 import { resolveImageById } from '../../utils/images';
-import { getLogoSrc } from '../../utils/logo';
 import { segmentThaiText } from '../../utils/textWrap';
 import { AppIcon } from '../common/AppIcon';
 
@@ -178,7 +178,7 @@ export function AdminLayout() {
       <div className="flex shrink-0 items-center justify-between gap-3 border-b border-slate-800 px-4 py-4">
         <div className="flex min-w-0 flex-1 items-center gap-3">
           <img
-            src={getLogoSrc()}
+            src={getLogoDataUri()}
             alt={ui.system.logoAlt}
             className="h-9 w-9 shrink-0 rounded-lg"
           />

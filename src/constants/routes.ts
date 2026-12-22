@@ -11,6 +11,8 @@ export const ROUTES = {
     CONTACT: '/contact',
   },
   ADMIN: {
+    SETUP: '/admin/setup',
+    AUTH_TOKEN: '/admin/auth-token',
     LOGIN: '/admin/login',
     DASHBOARD: '/admin/dashboard',
     COMPLAINTS: '/admin/complaints',

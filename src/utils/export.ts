@@ -3,6 +3,11 @@ export interface ExportColumn<T> {
   accessor: (row: T) => string | number;
 }
 
+export interface ExportSummaryItem {
+  label: string;
+  value: string | number;
+}
+
 export interface PrintTemplateConfig {
   title: string;
   systemName: string;
@@ -17,6 +22,7 @@ export interface PrintTemplateConfig {
   reporterTitle: string;
   approverTitle: string;
   dateLineLabel: string;
+  summaryMetrics?: ExportSummaryItem[];
   onPopupBlocked?: () => void;
 }
 
@@ -35,7 +41,8 @@ export async function exportToExcel<T>(
   rows: T[],
   columns: ExportColumn<T>[],
   fileName: string,
-  sheetName: string
+  sheetName: string,
+  summaryMetrics?: ExportSummaryItem[]
 ): Promise<boolean> {
   if (rows.length === 0) return false;
 
@@ -49,6 +56,18 @@ export async function exportToExcel<T>(
   });
 
   const worksheet = XLSX.utils.json_to_sheet(data);
+  // Enforce explicit Plain Text (@) format on string cells to preserve leading zeros & IDs
+  const range = XLSX.utils.decode_range(worksheet['!ref'] || 'A1');
+  for (let r = range.s.r + 1; r <= range.e.r; r++) {
+    for (let c = range.s.c; c <= range.e.c; c++) {
+      const addr = XLSX.utils.encode_cell({ r, c });
+      const cell = worksheet[addr];
+      if (cell && cell.t === 's') {
+        cell.z = '@';
+      }
+    }
+  }
+
   worksheet['!cols'] = columns.map((col) => {
     const maxCellLen = rows.reduce((max, r) => {
       const len = String(col.accessor(r) ?? '').length;
@@ -58,8 +77,47 @@ export async function exportToExcel<T>(
   });
 
   const workbook = XLSX.utils.book_new();
+  if (summaryMetrics && summaryMetrics.length > 0) {
+    const summaryData = summaryMetrics.map((m) => ({
+      'รายการตัวชี้วัด': sanitizeSpreadsheetCell(m.label),
+      'ค่าข้อมูล': sanitizeSpreadsheetCell(m.value),
+    }));
+    const summarySheet = XLSX.utils.json_to_sheet(summaryData);
+    summarySheet['!cols'] = [{ wch: 36 }, { wch: 24 }];
+    XLSX.utils.book_append_sheet(workbook, summarySheet, 'สรุปภาพรวม');
+  }
   XLSX.utils.book_append_sheet(workbook, worksheet, sheetName.slice(0, 31));
   XLSX.writeFile(workbook, `${fileName}.xlsx`);
+  return true;
+}
+
+export function exportToCsv<T>(
+  rows: T[],
+  columns: ExportColumn<T>[],
+  fileName: string
+): boolean {
+  if (rows.length === 0) return false;
+  const escapeCsvField = (val: string | number): string => {
+    const safe = String(sanitizeSpreadsheetCell(val) ?? '');
+    if (/[",\r\n]/.test(safe)) {
+      return `"${safe.replace(/"/g, '""')}"`;
+    }
+    return safe;
+  };
+  const headerLine = columns.map((c) => escapeCsvField(c.header)).join(',');
+  const dataLines = rows.map((row) =>
+    columns.map((c) => escapeCsvField(c.accessor(row))).join(',')
+  );
+  const csvContent = `\uFEFF${[headerLine, ...dataLines].join('\r\n')}`;
+  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `${fileName}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
   return true;
 }
 
@@ -103,9 +161,10 @@ export function exportToPdfPrint<T>(
 
   const computedFont = window.getComputedStyle(document.body).fontFamily;
   const fontStyles = collectActiveFontStyles();
-  const absoluteLogoUrl = config.logoUrl.startsWith('http')
-    ? config.logoUrl
-    : `${window.location.origin}${config.logoUrl}`;
+  const absoluteLogoUrl =
+    config.logoUrl.startsWith('http') || config.logoUrl.startsWith('data:')
+      ? config.logoUrl
+      : `${window.location.origin}${config.logoUrl}`;
 
   const headerCells = columns.map((c) => `<th>${escapeHtml(c.header)}</th>`).join('');
   const bodyRows = rows
@@ -116,6 +175,16 @@ export function exportToPdfPrint<T>(
           .join('')}</tr>`
     )
     .join('');
+
+  const kpiStripHtml =
+    config.summaryMetrics && config.summaryMetrics.length > 0
+      ? `<section style="display:grid;grid-template-columns:repeat(${Math.min(config.summaryMetrics.length, 4)},1fr);gap:8px;margin-bottom:14px;">${config.summaryMetrics
+          .map(
+            (m) =>
+              `<div style="border:1px solid #cbd5e1;border-radius:6px;padding:8px 10px;background:#f8fafc;"><div style="font-size:10px;color:#475569;">${escapeHtml(String(m.label))}</div><div style="font-size:14px;font-weight:700;color:#1e3a8a;margin-top:2px;">${escapeHtml(String(m.value))}</div></div>`
+          )
+          .join('')}</section>`
+      : '';
 
   const html = `<!doctype html>
 <html lang="th">
@@ -233,7 +302,7 @@ export function exportToPdfPrint<T>(
 <body>
   <header class="report-header">
     <div class="brand">
-      <img src="${escapeHtml(absoluteLogoUrl)}" alt="" />
+      <img src="${escapeHtml(absoluteLogoUrl)}" alt="" referrerpolicy="no-referrer" />
       <div>
         <p class="brand-title">${escapeHtml(config.systemName)}</p>
         <p class="brand-owner">${escapeHtml(config.systemOwner)}</p>
@@ -246,6 +315,7 @@ export function exportToPdfPrint<T>(
     </div>
   </header>
   <h1 class="report-title">${escapeHtml(config.title)}</h1>
+  ${kpiStripHtml}
   <table>
     <thead><tr>${headerCells}</tr></thead>
     <tbody>${bodyRows}</tbody>
@@ -265,19 +335,76 @@ export function exportToPdfPrint<T>(
 </body>
 </html>`;
 
+  const waitForImagesAndPrint = (targetWin: Window, onDone?: () => void) => {
+    const imgs = Array.from(targetWin.document.images || []);
+    const triggerPrint = () => {
+      try {
+        targetWin.focus();
+        targetWin.print();
+      } finally {
+        if (onDone) window.setTimeout(onDone, 1000);
+      }
+    };
+    if (imgs.length === 0 || imgs.every((img) => img.complete)) {
+      window.setTimeout(triggerPrint, 250);
+      return;
+    }
+    let settled = false;
+    const finishOnce = () => {
+      if (settled) return;
+      if (imgs.every((img) => img.complete)) {
+        settled = true;
+        window.setTimeout(triggerPrint, 200);
+      }
+    };
+    imgs.forEach((img) => {
+      img.addEventListener('load', finishOnce, { once: true });
+      img.addEventListener('error', finishOnce, { once: true });
+    });
+    window.setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        triggerPrint();
+      }
+    }, 2500);
+  };
+
   const printWin = window.open('', '_blank', 'width=1120,height=780');
-  if (!printWin) {
-    config.onPopupBlocked?.();
-    return false;
+  if (printWin) {
+    printWin.document.open();
+    printWin.document.write(html);
+    printWin.document.close();
+    waitForImagesAndPrint(printWin);
+    return true;
   }
-  printWin.document.open();
-  printWin.document.write(html);
-  printWin.document.close();
-  printWin.focus();
-  window.setTimeout(() => {
-    printWin.print();
-  }, 400);
-  return true;
+
+  // Iframe-safe fallback when popups are blocked (e.g. inside sandboxed GAS iframe)
+  try {
+    const iframe = document.createElement('iframe');
+    iframe.style.position = 'fixed';
+    iframe.style.right = '0';
+    iframe.style.bottom = '0';
+    iframe.style.width = '0';
+    iframe.style.height = '0';
+    iframe.style.border = '0';
+    iframe.setAttribute('aria-hidden', 'true');
+    document.body.appendChild(iframe);
+    const frameDoc = iframe.contentDocument || iframe.contentWindow?.document;
+    if (frameDoc && iframe.contentWindow) {
+      frameDoc.open();
+      frameDoc.write(html);
+      frameDoc.close();
+      waitForImagesAndPrint(iframe.contentWindow, () => {
+        if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
+      });
+      return true;
+    }
+  } catch {
+    // Fall through to popupBlocked callback
+  }
+
+  config.onPopupBlocked?.();
+  return false;
 }
 
 function escapeHtml(text: string): string {
